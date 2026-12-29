@@ -1758,9 +1758,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .wo-discovery-header{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:22px}
 .wo-discovery-header h2{font-size:clamp(30px,4.4vw,55px);letter-spacing:-.04em;margin:3px 0 0}
 .wo-discovery-header>p{max-width:340px;color:var(--muted);margin:0}
-.wo-discovery-tabs{display:flex;gap:9px;overflow-x:auto;padding:4px 2px 14px}
-.wo-discovery-tabs button{white-space:nowrap;flex-shrink:0;padding:12px 19px;border:1px solid var(--line);border-radius:999px}
-.wo-discovery-tabs button[aria-pressed=true]{background:#153a2a;color:#fff;border-color:#153a2a}
 .wo-discovery-stage{display:grid;grid-template-columns:1.25fr 1fr;min-height:422px;border-radius:24px;overflow:hidden;background:#132d20;color:#f7f3e9;box-shadow:0 18px 45px #16362625}
 .wo-discovery-visual{min-height:360px;position:relative;overflow:hidden;background:#254934}
 .wo-discovery-visual>img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;animation:wo-photo-arrive .65s ease both}
@@ -2014,6 +2011,7 @@ body{overflow-x:clip}
 }
 @media(max-height:600px) and (max-width:720px){.wo-film-track{height:auto}}
 
+
 /* Soft scroll entries; never make a section invisible while the visitor scrolls. */
 .wo-wait{opacity:1;transform:none}
 @keyframes wo-soft-entry{
@@ -2035,6 +2033,7 @@ body{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){
   .wo-enter,.wo-highlights .wo-arc.wo-enter{animation:none!important;opacity:1;transform:none}
 }
+
 
 /* More expressive cinematic entry motion, without changing the approved layout. */
 @keyframes wo-hero-glide{
@@ -2084,16 +2083,13 @@ body{overflow-x:clip}
   .wo-sweep.wo-enter,.wo-highlights.wo-sweep.wo-enter,.wo-text-motion.wo-enter,.wo-highlights .wo-arc.wo-carousel-motion.wo-enter,.wo-finale-motion.wo-enter{animation:none!important;opacity:1;transform:none;filter:none}
   .wo-parallax-hero::before{transform:none!important;will-change:auto}
 }
-/* Trip finder and map are contained in an optional responsive dialog, not a homepage section. */
+/* Trip finder is contained in an optional responsive dialog, not a homepage section. */
 .wo-discovery-dialog{width:min(620px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:0;margin:auto;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--text);box-shadow:0 30px 90px #0005}
 .wo-discovery-dialog::backdrop{background:#0a1714b8}
 .wo-discovery-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:22px 22px 14px}
 .wo-discovery-head h2{font-size:clamp(25px,5vw,35px);line-height:1.13;margin:7px 0 0}
 .wo-discovery-head .kicker{font-size:11px;letter-spacing:.1em;color:var(--ember)}
 .wo-discovery-close{background:transparent;border:1px solid var(--line);border-radius:50%;width:40px;height:40px;flex:none;font-size:26px;cursor:pointer;color:var(--text)}
-.wo-discovery-tabs{display:flex;gap:9px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:0 22px 14px}
-.wo-discovery-tabs button{border:1px solid var(--line);background:var(--bg);color:var(--forest);padding:10px 14px;border-radius:999px;cursor:pointer;font-weight:700}
-.wo-discovery-tabs button[aria-pressed="true"]{background:var(--forest);color:white}
 .wo-discovery-body{padding:16px 22px 22px;min-width:0}
 .wo-discovery-body>div[hidden]{display:none!important}
 .wo-discovery-body p{margin:0 0 13px;line-height:1.45}
@@ -2107,10 +2103,10 @@ body{overflow-x:clip}
 .wo-match-card p,.wo-match-card small{margin:0;color:var(--muted);overflow-wrap:anywhere}
 .wo-match-card button{justify-self:start;max-width:100%;white-space:normal}
 .wo-quiz-note{font-size:12px;color:var(--muted);margin-top:14px!important}
-.wo-map-places,.wo-map-result{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
-.wo-map-places button,.wo-map-result button{max-width:100%;white-space:normal;text-align:left}
-.wo-map-places button[aria-pressed="true"]{background:var(--forest);color:#fff}
-.wo-map-result{margin-top:14px;align-items:start}
-.wo-map-result iframe{width:100%;height:280px;border:1px solid var(--line);border-radius:10px}
-.wo-map-result a{width:100%;font-size:13px;font-weight:700}
-@media(max-width:420px){.wo-discovery-head{padding:16px 14px 12px}.wo-discovery-tabs{padding:0 14px 12px}.wo-discovery-body{padding:14px}.wo-discovery-tabs button{font-size:13px;flex:1 1 auto}}
+@media(max-width:420px){.wo-discovery-head{padding:16px 14px 12px}.wo-discovery-body{padding:14px}}
+
+/* Always-visible trip finder, directly beneath story controls. */
+.wo-film-controls-stack{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.wo-film-match{border:1px solid #ffffff90;background:#f5f1e7;color:#17372b;border-radius:999px;padding:9px 15px;font:inherit;font-size:13px;font-weight:750;cursor:pointer;min-height:40px;white-space:normal;text-align:center}
+.wo-film-bottom{align-items:flex-end}
+@media(max-width:720px){.wo-film-bottom{align-items:center}.wo-film-controls-stack{width:100%}.wo-film-match{max-width:100%}}
