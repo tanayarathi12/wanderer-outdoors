@@ -2068,3 +2068,49 @@ body{overflow-x:clip}
   .hero .hero-inner>h1,.hero .hero-inner>p,.hero .hero-inner>.hero-actions,.wo-enter,.wo-highlights.wo-enter,.wo-highlights .wo-arc.wo-enter{animation:none!important;opacity:1;transform:none}
   .wo-motion-ready,.wo-highlights.wo-motion-ready{opacity:1;transform:none}
 }
+
+/* Varied cinematic motion: full lateral sweeps, quiet text fades and a finale reveal. */
+@keyframes wo-side-sweep{from{opacity:.24;transform:translate3d(var(--wo-sweep-x,-105%),0,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+.wo-sweep.wo-enter{animation:wo-side-sweep 1.32s cubic-bezier(.16,.77,.23,1) var(--wo-delay,0ms) both}
+.wo-highlights.wo-sweep.wo-enter{animation:wo-side-sweep 1.5s cubic-bezier(.16,.77,.23,1) both}
+@keyframes wo-text-focus{from{opacity:.35;filter:blur(3px);transform:translateY(14px)}to{opacity:1;filter:blur(0);transform:none}}
+.wo-text-motion.wo-enter{animation:wo-text-focus 1.28s ease-out var(--wo-delay,0ms) both}
+@keyframes wo-carousel-rise{from{opacity:.40;transform:translateY(34px) scale(.94)}to{opacity:1;transform:none}}
+.wo-highlights .wo-arc.wo-carousel-motion.wo-enter{animation:wo-carousel-rise 1.45s cubic-bezier(.17,.78,.25,1) var(--wo-delay,0ms) both}
+@keyframes wo-finale-glow{from{opacity:.18;transform:translateY(30px) scale(.97)}to{opacity:1;transform:none}}
+.wo-finale-motion.wo-enter{animation:wo-finale-glow 1.5s cubic-bezier(.2,.74,.24,1) both}
+.wo-parallax-hero::before{transform:translate3d(0,var(--wo-parallax,0px),0) scale(1.12)!important;transition:none!important;will-change:transform}
+@media(prefers-reduced-motion:reduce){
+  .wo-sweep.wo-enter,.wo-highlights.wo-sweep.wo-enter,.wo-text-motion.wo-enter,.wo-highlights .wo-arc.wo-carousel-motion.wo-enter,.wo-finale-motion.wo-enter{animation:none!important;opacity:1;transform:none;filter:none}
+  .wo-parallax-hero::before{transform:none!important;will-change:auto}
+}
+/* Trip finder and map are contained in an optional responsive dialog, not a homepage section. */
+.wo-discovery-dialog{width:min(620px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:0;margin:auto;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--text);box-shadow:0 30px 90px #0005}
+.wo-discovery-dialog::backdrop{background:#0a1714b8}
+.wo-discovery-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:22px 22px 14px}
+.wo-discovery-head h2{font-size:clamp(25px,5vw,35px);line-height:1.13;margin:7px 0 0}
+.wo-discovery-head .kicker{font-size:11px;letter-spacing:.1em;color:var(--ember)}
+.wo-discovery-close{background:transparent;border:1px solid var(--line);border-radius:50%;width:40px;height:40px;flex:none;font-size:26px;cursor:pointer;color:var(--text)}
+.wo-discovery-tabs{display:flex;gap:9px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:0 22px 14px}
+.wo-discovery-tabs button{border:1px solid var(--line);background:var(--bg);color:var(--forest);padding:10px 14px;border-radius:999px;cursor:pointer;font-weight:700}
+.wo-discovery-tabs button[aria-pressed="true"]{background:var(--forest);color:white}
+.wo-discovery-body{padding:16px 22px 22px;min-width:0}
+.wo-discovery-body>div[hidden]{display:none!important}
+.wo-discovery-body p{margin:0 0 13px;line-height:1.45}
+.wo-quiz-form{display:grid;gap:12px}
+.wo-quiz-form label{display:grid;gap:5px;font-weight:650;min-width:0}
+.wo-quiz-form input,.wo-quiz-form select{width:100%;min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:9px;color:var(--text);background:var(--card-bg,#fff);font:inherit;font-size:16px;min-height:44px}
+.wo-quiz-submit{justify-content:center;min-height:46px}
+.wo-quiz-results{display:grid;gap:10px;margin-top:14px}
+.wo-quiz-results h3{margin:4px 0}
+.wo-match-card{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card-bg,#fff);display:grid;gap:7px;min-width:0}
+.wo-match-card p,.wo-match-card small{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.wo-match-card button{justify-self:start;max-width:100%;white-space:normal}
+.wo-quiz-note{font-size:12px;color:var(--muted);margin-top:14px!important}
+.wo-map-places,.wo-map-result{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.wo-map-places button,.wo-map-result button{max-width:100%;white-space:normal;text-align:left}
+.wo-map-places button[aria-pressed="true"]{background:var(--forest);color:#fff}
+.wo-map-result{margin-top:14px;align-items:start}
+.wo-map-result iframe{width:100%;height:280px;border:1px solid var(--line);border-radius:10px}
+.wo-map-result a{width:100%;font-size:13px;font-weight:700}
+@media(max-width:420px){.wo-discovery-head{padding:16px 14px 12px}.wo-discovery-tabs{padding:0 14px 12px}.wo-discovery-body{padding:14px}.wo-discovery-tabs button{font-size:13px;flex:1 1 auto}}
