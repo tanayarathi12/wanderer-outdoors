@@ -1321,13 +1321,13 @@
       const c=document.createElement('article');c.className='wo-highlight-card';c.dataset.idx=i;
       const matched=hl.type==='iglink'&&allSections().flatMap(x=>x.items||[]).find(x=>String(x.name||'').toLowerCase().includes(String(hl.caption||'').toLowerCase())&&hl.caption);
       const imgSrc=hl.thumb||(hl.type==='photo'||!hl.type?(hl.src||typeof hl==='string'&&hl):null)||(matched&&matched.coverImage?.url)||null;
-      if(imgSrc&&typeof imgSrc==='string'){const img=document.createElement('img');img.src=imgSrc;img.alt=hl.caption||'Trip highlight';img.loading='lazy';c.appendChild(img);}
+      if(imgSrc&&typeof imgSrc==='string'){const img=document.createElement('img');img.alt=hl.caption||'Trip highlight';img.loading='lazy';img.onerror=()=>{img.remove();const fallback=document.createElement('div');fallback.className='wo-highlights-art theme-'+(hl.theme||'trek');fallback.innerHTML='<span>WANDERER<br>OUTDOORS</span>';c.prepend(fallback);if(!mediaLink(hl)){const b=c.querySelector('.wo-highlight-open');if(b){b.textContent='Photo unavailable';b.disabled=true;}}};img.src=imgSrc;c.appendChild(img);}
       else{const backdrop=document.createElement('div');backdrop.className='wo-highlights-art theme-'+(hl.theme||'trek');backdrop.innerHTML='<span>WANDERER<br>OUTDOORS</span>';c.appendChild(backdrop);}
       const cap=document.createElement('div');cap.className='wo-highlight-caption';
       const label=document.createElement('span');label.textContent=hl.kind|| (mediaLink(hl)?'Watch the original':'Trip highlight');cap.appendChild(label);
       const title=document.createElement('strong');title.textContent=hl.caption||'From the trails';cap.appendChild(title);
       const button=document.createElement('button');button.type='button';button.className='wo-highlight-open';button.textContent=mediaLink(hl)?'View original ↗':'View photo ↗';
-      button.onclick=()=>{if(loop&&i!==center){move(i-center);return;}const link=mediaLink(hl);if(link)window.open(link,'_blank','noopener,noreferrer');else if(imgSrc)openLightbox(imgSrc,original.filter(x=>x.type==='photo'&&x.src).map(x=>x.src));};cap.appendChild(button);c.appendChild(cap);
+      button.onclick=()=>{if(loop&&i!==center){move(i-center);return;}const link=mediaLink(hl);if(link)window.open(link,'_blank','noopener,noreferrer');else if(imgSrc){const photos=original.filter(x=>x.type==='photo'&&x.src).map(x=>x.src);openLightbox(imgSrc,photos.includes(imgSrc)?photos:[imgSrc]);}};cap.appendChild(button);c.appendChild(cap);
       if(loop){c.addEventListener('click',e=>{if(e.target===button)return;if(i!==center)move(i-center);});}
       return c;
     }
