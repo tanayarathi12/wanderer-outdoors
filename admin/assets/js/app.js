@@ -684,6 +684,10 @@ function imageField(label, url, onChange) {
 
     var list = el("div", { class: "card" });
     views.forEach(function (v, idx) {
+      if (v.id === "gallery" || v.id === "highlights" || /^\/?(gallery|highlights)\/?$/.test(v.path || "")) {
+        list.appendChild(el("p", {class:"tip"}, ["Highlights now live on the homepage. Manage its carousel in Highlights & Gallery; the old URL redirects there."]));
+        return;
+      }
       var row = el("div", { class: "section-block", style: { marginBottom: "10px" } }, [
         el("div", { class: "inline", style: { justifyContent: "space-between" } }, [
           el("div", { class: "inline", style: { flex: 1 } }, [
@@ -1501,6 +1505,26 @@ function imageField(label, url, onChange) {
       text("Title", h.title, function (v) { h.title = v; }),
       text("Subtitle", h.subtitle, function (v) { h.subtitle = v; }, { textarea: true })
     ]));
+    p.appendChild(card("Instagram links in homepage loop", [
+      el("p",{class:"tip"},["Edit, reorder or remove your curated Instagram links here. The public site links to the original posts; it does not need a social media password."]),
+      makeRepeater(h.socialLinks || (h.socialLinks = [
+        {href:"https://www.instagram.com/the_wanderer_outdoors/reel/DhBD0WFxvPd/",caption:"Family outings · Little adventures, big memories",kind:"Family outings",enabled:true},
+        {href:"https://www.instagram.com/thehiddenoasispune/reel/Dg9-2R4IAer/",caption:"The Hidden Oasis · Farm experiences",kind:"Farm trails",enabled:true},
+        {href:"https://www.instagram.com/stories/highlights/18045745039679988/",caption:"Rajgad",kind:"Sahyadri treks",enabled:true},
+        {href:"https://www.instagram.com/stories/highlights/18073195648779028/",caption:"Aadrai",kind:"Sahyadri treks",enabled:true},
+        {href:"https://www.instagram.com/stories/highlights/18100700551904769/",caption:"Ladakh",kind:"Himalayan journeys",enabled:true},
+        {href:"https://www.instagram.com/stories/highlights/18121784386516721/",caption:"Manali",kind:"Mountain escapes",enabled:true},
+        {href:"https://www.instagram.com/stories/highlights/18087518114625232/",caption:"Rajmachi",kind:"Sahyadri treks",enabled:true}
+      ]),function(it,i,cb){
+        return el("div",{class:"section-block"},[
+          text("Instagram URL",it.href||"",function(v){it.href=v;}),
+          text("Caption",it.caption||"",function(v){it.caption=v;}),
+          text("Category",it.kind||"",function(v){it.kind=v;}),
+          el("label",{class:"inline"},[el("input",{type:"checkbox",checked:it.enabled!==false,onchange:function(e){it.enabled=e.target.checked;markDirty();}}),"Show in homepage carousel"]),
+          el("div",{class:"inline"},[el("button",{class:"btn btn-ghost mini",onclick:cb.up},["↑"]),el("button",{class:"btn btn-ghost mini",onclick:cb.down},["↓"]),el("button",{class:"btn btn-danger mini",onclick:cb.remove},["Remove"])])
+        ]);
+      },function(){return {href:"",caption:"",kind:"",enabled:true};})
+    ]));
     p.appendChild(card("Gallery / video items", [
       makeRepeater(h.items || (h.items = []), function (it, i, cb) {
         return el("div", { class: "section-block", style: { marginBottom: "10px" } }, [
@@ -1865,20 +1889,20 @@ function imageField(label, url, onChange) {
   function renderAccount(p) {
     p.appendChild(card("Your account", [
       el("p", { class: "tip" }, ["Signed in as: " + ($("#who").textContent || "")]),
-      el("button", { class: "btn btn-ghost", onclick: changePassword }, ["Change password"]),
+      el("button", { class: "btn btn-ghost", disabled: Backend.previewOnly, onclick: changePassword }, ["Change password"]),
       el("button", { class: "btn btn-ghost", onclick: signOut }, ["Sign out"])
     ]));
     p.appendChild(card("Editors", [
       el("p", { class: "tip" }, ["Owners can invite editors by email. They sign in to edit without seeing your password."]),
       el("div", { class: "inline", style: { marginTop: "10px" } }, [
         el("input", { id: "inviteEmail", type: "email", class: "grow", placeholder: "editor@example.com" }, []),
-        el("button", { class: "btn btn-primary", onclick: invite }, ["Invite editor"])
+        el("button", { class: "btn btn-primary", disabled: Backend.previewOnly, onclick: invite }, ["Invite editor"])
       ]),
       el("div", { id: "inviteMsg", class: "login-msg" })
     ]));
     p.appendChild(card("Site lock", [
-      el("p", { class: "tip" }, ["Lock the public site behind a viewing code."]),
-      el("button", { class: "btn btn-ghost", onclick: toggleLock }, ["Lock / unlock site"])
+      el("p", { class: "tip" }, [Backend.previewOnly ? "Account and site-lock changes are disabled in preview." : "Lock the public site behind a viewing code."]),
+      el("button", { class: "btn btn-ghost", disabled: Backend.previewOnly, onclick: toggleLock }, ["Lock / unlock site"])
     ]));
   }
 
