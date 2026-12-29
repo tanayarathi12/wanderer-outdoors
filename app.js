@@ -277,7 +277,7 @@
       const p = window.location.pathname.replace(/^\/|\/$/g, '');
       if(p && !p.includes('.')) path = p;
     }
-    return path || '';
+    return (path || '').split('?')[0];
   }
 
   function navigate(route, replace=false){
@@ -382,7 +382,7 @@
     $$('.primary-nav a').forEach(a => {
       const href = a.getAttribute('href') || '';
       const navKey = a.dataset.nav;
-      const isMatch = navKey === current || href.includes(current);
+      const isMatch = navKey === current || href.replace(/^#?\//,'') === current;
       a.classList.toggle('active-link', !!isMatch && current !== 'home');
     });
   }
@@ -414,6 +414,43 @@
   // --------------------------------------------------------------
   // Views Rendering Engine
   // --------------------------------------------------------------
+  let revealObserver = null;
+  function enhanceViewMotion(root){
+    if(revealObserver) revealObserver.disconnect();
+    if(!window.IntersectionObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const elements = root.querySelectorAll('.view-home > .wrap, .category-header, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
+    revealObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if(!entry.isIntersecting) return;
+        const el = entry.target;
+        revealObserver.unobserve(el);
+        // Animate only once, and do not leave a transform on sticky/hoverable elements.
+        el.classList.add('wo-enter');
+        el.addEventListener('animationend', () => el.classList.remove('wo-enter'), {once:true});
+      });
+    }, {threshold:0.06,rootMargin:'0px 0px -18px 0px'});
+    elements.forEach((el,i) => {
+      el.style.setProperty('--wo-delay', (Math.min(i % 3,2)*65)+'ms');
+      el.style.setProperty('--wo-x', el.classList.contains('trip-block') ? '-12px' : '0px');
+      revealObserver.observe(el);
+    });
+  }
+  function showBrandIntro(){
+    if(parseRoute() && parseRoute() !== 'home') return;
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    try{
+      if(sessionStorage.getItem('wo-intro-seen')) return;
+      sessionStorage.setItem('wo-intro-seen','1');
+    }catch(e){ return; }
+    const intro = document.createElement('div');
+    intro.className = 'wo-intro';
+    intro.setAttribute('aria-hidden','true');
+    intro.innerHTML = '<div class="wo-intro-inner"><img src="/assets/logo.png" alt=""><span>Live. Travel. Explore.</span></div>';
+    document.body.appendChild(intro);
+    document.body.classList.add("wo-intro-playing");
+    setTimeout(() => {intro.remove();document.body.classList.remove("wo-intro-playing");}, 1200);
+  }
+
   function renderActiveView(){
     const container = $('#appMain');
     if(!container) return;
@@ -469,6 +506,7 @@
     }
 
     container.appendChild(wrap);
+    enhanceViewMotion(wrap);
 
     // Wire editable content if admin mode is on
     if(document.body.classList.contains('admin-mode')){
@@ -1884,7 +1922,7 @@
 
     allSections().forEach(sec => {
       if(bookTypeFor(sec) !== type) return;
-      (sec.items || []).forEach(it => {
+      (sec.items || []).filter(it => !it.visibility || it.visibility.booking !== false).forEach(it => {
         const o = document.createElement('option');
         o.value = it.id;
         let lbl = it.name || 'Untitled';
@@ -1948,20 +1986,27 @@
     upiLabel.style.display = upiEnabled ? 'inline-flex' : 'none';
     cashLabel.style.display = cashEnabled ? 'inline-flex' : 'none';
 
-    // Auto-select valid option if current selection disabled
-    if(!upiEnabled && upiRadio && upiRadio.checked && cashEnabled && cashRadio){
-      cashRadio.checked = true;
-    } else if(!cashEnabled && cashRadio && cashRadio.checked && upiEnabled && upiRadio){
-      upiRadio.checked = true;
+    // Disabled methods cannot be selected by keyboard or stale form state.
+    if(upiRadio) upiRadio.disabled = !upiEnabled;
+    if(cashRadio) cashRadio.disabled = !cashEnabled;
+    if(upiRadio && !upiEnabled) upiRadio.checked = false;
+    if(cashRadio && !cashEnabled) cashRadio.checked = false;
+    if(!form.querySelector('input[name="payMethod"]:checked:not(:disabled)')){
+      if(upiEnabled && upiRadio) upiRadio.checked = true;
+      else if(cashEnabled && cashRadio) cashRadio.checked = true;
     }
+    const notice = form.querySelector('#woPaymentNotice');
+    if(notice) notice.textContent = (!cashEnabled && !upiEnabled) ? 'Online/manual payments are not available for this trip. Please enquire with the team.' : '';
+    updateBookingSummary(form);
 
     // Populate UPI details
     const upiIdVal = pay.upiId || '7387778296@upi';
     if(upiIdDisplay) upiIdDisplay.textContent = upiIdVal;
 
     const amt = pay.amount || (item && item.cost ? item.cost : '');
+    // Pricing basis has not been confirmed; do not force an ambiguous amount in the generated UPI link.
     if(upiAmountNote){
-      upiAmountNote.textContent = amt ? `Amount: ₹${amt}` : '';
+      upiAmountNote.textContent = amt ? `Published amount: ₹${amt} — confirm payable total before transferring.` : '';
       upiAmountNote.style.display = amt ? 'block' : 'none';
     }
 
@@ -1976,7 +2021,7 @@
     }
 
     if(upiPayLinkBtn && upiLinkWrap){
-      const link = pay.paymentLink || (pay.upiId ? `upi://pay?pa=${encodeURIComponent(upiIdVal)}&pn=${encodeURIComponent(state.brand.name||'The Wanderer Outdoors')}${amt ? '&am=' + encodeURIComponent(amt) : ''}&cu=INR` : '');
+      const link = pay.paymentLink || (pay.upiId ? `upi://pay?pa=${encodeURIComponent(upiIdVal)}&pn=${encodeURIComponent(state.brand.name||'The Wanderer Outdoors')}&cu=INR` : '');
       if(link){
         upiPayLinkBtn.href = link;
         upiLinkWrap.style.display = 'block';
@@ -1991,6 +2036,12 @@
 
     // Toggle box visibility
     const isUpi = upiRadio && upiRadio.checked;
+    if(window.Backend && Backend.previewOnly){
+      if(upiBox) upiBox.style.display='none';
+      if(cashBox) cashBox.style.display='none';
+      if(notice) notice.textContent='Preview only: no real payment or booking will be made.';
+      return;
+    }
     if(upiBox) upiBox.style.display = (upiEnabled && isUpi) ? 'block' : 'none';
     if(cashBox) cashBox.style.display = (cashEnabled && !isUpi) ? 'block' : 'none';
   }
@@ -2122,9 +2173,19 @@
 
     updatePaymentOptionsForSelectedPackage(form);
     updateBatchOptionsForSelectedPackage(form);
+    form.querySelector('#bkPeople')?.addEventListener('input', () => updateBookingSummary(form));
     form.addEventListener('submit', handleBookingSubmit);
   }
 
+  function updateBookingSummary(form){
+    const box = form.querySelector('#woBookingSummary');
+    if(!box) return;
+    const item = getSelectedItemData(form.querySelector('#bkPkg')?.value);
+    const count = Number(form.querySelector('#bkPeople')?.value);
+    const published = item && (item.payment?.amount || item.cost);
+    box.querySelector('strong').textContent = item ? item.name : 'Select your adventure';
+    box.querySelector('p').textContent = (Number.isInteger(count) && count > 0 ? count+' participant(s) · ' : '') + (published ? 'Published price / payment amount: '+ (/[0-9]/.test(String(published)) ? '₹' : '')+published+' · Confirm total with our team before paying.' : 'Select a package to review its details.');
+  }
   function validateBooking(form){
     const errs = {};
     const v = name => {
@@ -2140,7 +2201,7 @@
     if(!age) errs.age = 'Please enter your age.';
     else {
       const n = Number(age);
-      if(!isFinite(n) || n < 1 || n > 120) errs.age = 'Enter a valid age (1–120).';
+      if(!Number.isInteger(n) || n < 1 || n > 120) errs.age = 'Enter a valid age (1–120).';
     }
 
     const email = v('email');
@@ -2173,11 +2234,13 @@
     if(!people) errs.people = 'Enter participant count.';
     else {
       const n = Number(people);
-      if(!isFinite(n) || n < 1 || n > 100) errs.people = 'Enter between 1 and 100 people.';
+      if(!Number.isInteger(n) || n < 1 || n > 100) errs.people = 'Enter between 1 and 100 people.';
     }
 
     if(!v('type')) errs.type = 'Select an adventure category.';
-    if(!v('pkg'))  errs.pkg  = 'Select a specific package.';
+    const selected = getSelectedItemData(v('pkg'));
+    if(!selected || !allSections().some(sec => bookTypeFor(sec) === v('type') && (sec.items || []).some(it => it.id === selected.id && (!it.visibility || it.visibility.booking !== false)))) errs.pkg = 'Select an available package.';
+    if(!form.querySelector('input[name="payMethod"]:checked:not(:disabled)')) errs.payment = 'Choose an available payment method or contact the team.';
 
     return errs;
   }
@@ -2187,6 +2250,8 @@
       f.classList.remove('invalid');
       const e = f.querySelector('.err'); if(e) e.textContent = '';
     });
+    const paymentNotice = form.querySelector('#woPaymentNotice');
+    if(paymentNotice && errs.payment) paymentNotice.textContent = errs.payment;
     Object.keys(errs).forEach(k => {
       const f = form.querySelector(`.field[data-field="${k}"]`);
       if(!f) return;
@@ -2198,6 +2263,7 @@
   async function handleBookingSubmit(e){
     e.preventDefault();
     const form = e.target;
+    if(window.Backend && Backend.previewOnly){const errs=validateBooking(form);showFormErrors(form,errs);if(!Object.keys(errs).length)toast('Preview only — no real booking was created.');return;}
 
     // Prevent duplicate submissions (double-click, Enter key spam).
     if(form._submitting) return;
@@ -2211,7 +2277,7 @@
       const first = form.querySelector('.field.invalid');
       if(first) first.scrollIntoView({ behavior:'smooth', block:'center' });
       form._submitting = false;
-      if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Confirm Booking'; }
+      if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Submit Booking Request'; }
       return;
     }
 
@@ -2220,7 +2286,8 @@
     const typeSel = form.querySelector('#bkType');
     const pkgSel  = form.querySelector('#bkPkg');
     const typeText = (typeSel && typeSel.selectedOptions[0]) ? typeSel.selectedOptions[0].textContent : '';
-    const pkgText  = (pkgSel && pkgSel.selectedOptions[0]) ? pkgSel.selectedOptions[0].textContent : '';
+    const chosenItem = getSelectedItemData(pkgSel ? pkgSel.value : '');
+    const pkgText = chosenItem ? String(chosenItem.name || '') : '';
 
     const batchSel = form.querySelector('#bkBatch');
     const isBatchActive = batchSel && batchSel.style.display !== 'none';
@@ -2230,7 +2297,7 @@
     let rawTravelDate = '';
     if(isBatchActive && batchVal && batchVal !== '__custom__'){
       dateFormatted = batchVal;
-      rawTravelDate = batchVal;
+      rawTravelDate = ''; // Preserve the batch label separately; never pass a range as an SQL date.
     } else {
       const dateVal = v('date');
       rawTravelDate = dateVal;
@@ -2245,7 +2312,7 @@
     const payMethodEl = form.querySelector('input[name="payMethod"]:checked');
     const isUpi = payMethodEl && payMethodEl.value === 'UPI';
     const txnRefInput = form.querySelector('#bkTxnRef');
-    const txnRef = txnRefInput ? txnRefInput.value.trim() : '';
+    const txnRef = isUpi && txnRefInput ? txnRefInput.value.trim() : '';
 
     let payText = '';
     let payStatus = '';
@@ -2285,6 +2352,7 @@
       trip_kind: typeText,
       package: pkgText,
       trip_title: pkgText,
+      package_id: chosenItem ? chosenItem.id : "",
       notes: v('notes'),
       payment: payText,
       payment_status: payStatus,
@@ -2345,7 +2413,7 @@
 
     // Reset submit lock so future submissions work.
     form._submitting = false;
-    if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = (state.buttonLinks && state.buttonLinks.bookingSubmitLabel) || 'Confirm Booking'; }
+    if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Submit Booking Request'; }
   }
 
   function showBookingSuccess(form, b, waUrl, waOpened, saveOk, saveErr){
@@ -2360,13 +2428,9 @@
     box.className = 'success-card';
     box.id = 'bookingSuccess';
     box.innerHTML = `
-      <div class="tick">${saveOk || (!window.Backend || !Backend.configured()) ? '&#10003;' : '⚠️'}</div>
-      <h3>${saveOk || (!window.Backend || !Backend.configured()) ? 'Booking Confirmed!' : 'Booking Recorded with Notice'}</h3>
-      <p>${saveOk || (!window.Backend || !Backend.configured())
-        ? (waOpened
-            ? 'We’ve opened WhatsApp with your booking details ready — press <strong>Send</strong> in the chat to connect directly with our trek coordinators.'
-            : 'Your booking has been recorded! Tap below to send your details to our team on WhatsApp.')
-        : 'Your booking details could not be saved to the database (' + escapeHtml(saveErr) + '). However, your details are prepared below — please send them directly on WhatsApp so our coordinators can reserve your slot.'}</p>
+      <div class="tick">${saveOk ? '&#10003;' : '!'}</div>
+      <h3>${saveOk ? 'Booking request received' : 'Booking not saved yet'}</h3>
+      <p>${saveOk ? 'Your request is recorded. Your seat is not confirmed until the team verifies your payment and availability.' : 'We could not save your request. Please retry or contact our team on WhatsApp. Do not make another payment.'}</p>
       <div class="success-summary">
         <div><span>Booking Reference</span><span style="color:var(--ember);font-weight:700;">${escapeHtml(b.ref)}</span></div>
         <div><span>Name</span><span>${escapeHtml(b.name)}</span></div>
@@ -2376,9 +2440,9 @@
         <div><span>Payment</span><span>${escapeHtml(b.payment)}</span></div>
       </div>
       <div class="success-actions">
-        <button class="btn-primary" id="showReceiptBtn" style="background:var(--forest);font-size:15px;padding:14px 22px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;">
-          <span>📄 View / Download Receipt &amp; Share on WhatsApp (${(state.contact.whatsapp||'7387778296').replace(/\D/g,'').replace(/^91/,'')})</span>
-        </button>
+        ${saveOk ? `<button class="btn-primary" id="showReceiptBtn" style="background:var(--forest);font-size:15px;padding:14px 22px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;">
+          <span>📄 View / Download Acknowledgement</span>
+        </button>` : ''}
         <a class="wa-btn" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" style="font-size:14px;padding:12px 20px;">
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16.04 4C9.96 4 5.02 8.94 5.02 15.02c0 2.2.6 4.26 1.64 6.02L5 28l7.1-1.62a11 11 0 0 0 3.94.72h.01C22.12 27.1 27 22.15 27 16.08 27 9.98 22.1 4 16.04 4zm0 2.2c3.83 0 6.94 3.12 6.94 6.95 0 3.83-3.11 6.94-6.94 6.94-1.2 0-2.36-.3-3.37-.87l-.48-.27-4.03 1.03 1.08-3.93-.31-.5a6.9 6.9 0 0 1-1.06-3.7c0-3.83 3.11-6.65 7.17-6.65zM12.9 10.3c-.2 0-.5.07-.76.36-.27.28-1.02 1-.99 2.43.03 1.44 1.05 2.83 1.2 3.03.14.19 2.02 3.3 5.02 4.5 2.48.99 2.99.79 3.53.74.54-.05 1.75-.72 2-1.41.25-.69.25-1.28.18-1.4-.07-.13-.26-.2-.54-.35-.28-.14-1.65-.81-1.9-.9-.26-.09-.44-.14-.63.14-.19.28-.72.9-.89 1.08-.16.19-.33.21-.61.07-.28-.14-1.18-.44-2.25-1.39-.83-.74-1.39-1.66-1.55-1.94-.16-.28-.02-.43.12-.57.13-.13.28-.33.42-.5.14-.16.19-.28.28-.47.1-.19.05-.35-.02-.5-.07-.14-.62-1.55-.87-2.1-.22-.55-.45-.46-.62-.47l-.56-.01z"/></svg>
           <span>Share directly on WhatsApp</span>
@@ -2386,14 +2450,12 @@
         ${!saveOk && window.Backend && Backend.configured() ? '<button class="btn-primary" id="retrySaveBtn">↻ Retry Save to Database</button>' : ''}
         <button class="btn-ghost" id="bookAnotherTripBtn">Book another trip</button>
       </div>
-      <p class="saved-note" style="${saveOk ? 'color:#15803d;' : 'color:#b91c1c;'}">${saveOk ? 'Saved to site database ✓' : (saveErr ? 'Database notice: ' + escapeHtml(saveErr) : 'Ready to confirm on WhatsApp.')}</p>
+      <p class="saved-note" role="status">${saveOk ? 'Saved successfully · payment pending' : 'Not saved · please retry or contact the team'}</p>
     `;
     card.appendChild(box);
     box.scrollIntoView({ behavior:'smooth', block:'center' });
-    // Automatically open the receipt modal so travellers can view, download PDF, or share
-    setTimeout(() => { openReceiptModal(b); }, 450);
-
-    box.querySelector('#showReceiptBtn').addEventListener('click', () => openReceiptModal(b));
+    // Open the acknowledgement only when requested
+    box.querySelector('#showReceiptBtn')?.addEventListener('click', () => openReceiptModal(b));
     var retryBtn = box.querySelector('#retrySaveBtn');
     if(retryBtn){
       retryBtn.addEventListener('click', async () => {
@@ -2406,11 +2468,11 @@
             showBookingSuccess(form, Object.assign({}, b, {receipt_token: r.token || b.receipt_token}), waUrl, false, true, '');
           } else {
             retryBtn.disabled = false; retryBtn.textContent = '↻ Retry Save to Database';
-            toast('Save failed: ' + ((r && r.error) || 'unknown'), false);
+            toast('Unable to save. Please retry or contact our team.', false);
           }
         } catch(err){
           retryBtn.disabled = false; retryBtn.textContent = '↻ Retry Save to Database';
-          toast('Save failed: ' + err.message, false);
+          toast('Unable to save. Please retry or contact our team.', false);
         }
       });
     }
@@ -2421,6 +2483,7 @@
       populateBookingTypes(form.querySelector('#bkType'));
       populatePackages(form.querySelector('#bkType'), form.querySelector('#bkPkg'));
       updatePaymentOptionsForSelectedPackage(form);
+      updateBatchOptionsForSelectedPackage(form);
     });
   }
 
@@ -2433,18 +2496,21 @@
   function receiptStatusInfo(b){
     const pStat = (b.payment_status || '').toLowerCase();
     const payDesc = (b.payment || '').toLowerCase();
-    if(pStat === 'paid' || payDesc.includes('paid')){
+    if(pStat === 'paid'){
       return {
         text: 'PAID',
         cls: 'receipt-status-tag status-paid',
-        note: 'This receipt confirms that payment has been verified and received by The Wanderer Outdoors. Your seat is confirmed.'
+        note: String(b.status || '').toLowerCase() === 'confirmed' ? 'Payment verified and seat confirmed by The Wanderer Outdoors.' : 'Payment verified. The team will confirm seat availability.'
       };
     }
-    if(payDesc.includes('cash') || (!payDesc.includes('upi') && !b.txn_ref)){
+    if(pStat === 'refunded' || pStat === 'failed'){
+      return {text:pStat === 'refunded' ? 'PAYMENT REFUNDED' : 'PAYMENT FAILED',cls:'receipt-status-tag status-verif',note:'No confirmed payment is recorded. Contact our team for assistance.'};
+    }
+    if(payDesc.includes('cash')){
       return {
         text: 'PAYMENT PENDING — CASH PAYMENT DUE',
         cls: 'receipt-status-tag status-pending',
-        note: 'This acknowledgement confirms your reservation with The Wanderer Outdoors. Cash payment is due on the trip day to the lead coordinator.'
+        note: 'Your request has been received. Cash payment and seat availability must be confirmed by the team.'
       };
     }
     return {
@@ -2465,7 +2531,7 @@
       'Category: ' + (b.type || ''),
       'Travel Date: ' + (b.date || ''),
       'Participants: ' + (b.people || '') + ' person(s)',
-      'Amount Due: ' + (b.amount ? '₹' + b.amount : 'As quoted'),
+      'Published amount: ' + (b.amount ? '₹' + b.amount : 'As quoted'),
       'Payment: ' + (b.payment || ''),
       'Payment Status: ' + s.text
     ];
@@ -2528,7 +2594,7 @@
       ['Category', b.type || 'Trek'],
       ['Travel Date', b.date || 'TBD'],
       ['Participants', (b.people || '1') + ' person(s)'],
-      ['Amount Due', b.amount ? '₹' + b.amount : 'As quoted'],
+      ['Published amount', b.amount ? '₹' + b.amount : 'As quoted'],
       ['Payment Method', b.payment || 'Pending'],
       ['Transaction Ref', b.txn_ref || '—'],
       ['Booking Date', b.received_at ? new Date(b.received_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }) : '—']
@@ -2623,7 +2689,7 @@
       receipt_token: row.receipt_token || metaValue('ReceiptToken'),
       package: row.package || row.trip_title || 'Outdoor Adventure',
       type: row.type || row.trip_kind || 'Adventure',
-      date: row.date || row.travel_date || 'TBD',
+      date: metaValue('Batch') || row.date || row.travel_date || 'TBD',
       amount: row.amount || metaValue('Amount'),
       payment: row.payment || metaValue('Payment') || 'Pending',
       txn_ref: row.txn_ref || metaValue('Transaction reference'),
@@ -2686,7 +2752,7 @@
           <tr><th>Category</th><td>${escapeHtml(b.type || 'Trek')}</td></tr>
           <tr><th>Travel Date</th><td>${escapeHtml(b.date || 'TBD')}</td></tr>
           <tr><th>Participants</th><td>${escapeHtml((b.people || '1') + ' person(s)')}</td></tr>
-          <tr><th>Amount Due</th><td>${b.amount ? '₹' + escapeHtml(b.amount) : 'As quoted'}</td></tr>
+          <tr><th>Published amount</th><td>${b.amount ? '₹' + escapeHtml(b.amount) : 'As quoted'}</td></tr>
           <tr><th>Payment Method</th><td>${escapeHtml(b.payment || 'Pending')}</td></tr>
           ${b.txn_ref ? `<tr><th>Transaction Ref</th><td>${escapeHtml(b.txn_ref)}</td></tr>` : ''}
           <tr><th>Booking Date</th><td>${b.received_at ? escapeHtml(new Date(b.received_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' })) : '—'}</td></tr>
@@ -3184,7 +3250,8 @@
       body.innerHTML = '<p class="muted">Connect Supabase to inspect database bookings.</p>';
       return;
     }
-    const rows = await Backend.loadBookings();
+    let rows;
+    try { rows = await Backend.loadBookings(); } catch(e) { body.textContent = "Unable to load bookings. Please retry."; return; }
     if(!rows.length){
       body.innerHTML = '<p class="muted">No booking enquiries recorded yet.</p>';
       return;
@@ -3279,6 +3346,13 @@
   // Application Boot (DOMContentLoaded)
   // --------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', async () => {
+    showBrandIntro();
+    if(window.Backend && Backend.previewOnly){
+      const banner=document.createElement('div');
+      banner.textContent='WEBSITE PREVIEW · Testing only — do not make real bookings or payments';
+      banner.style.cssText='position:relative;z-index:10;padding:9px 14px;text-align:center;background:#f3d28b;color:#292616;font-size:12px;font-weight:700';
+      document.body.prepend(banner);
+    }
     // 1. Check Supabase connection
     if(window.Backend && Backend.configured()){
       serverMode = true;
