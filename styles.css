@@ -1748,3 +1748,42 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .wo-long-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
 @media(max-width:720px){.wo-terrain{grid-template-columns:1fr;margin:20px 12px;padding:22px}.wo-terrain-stage canvas{height:260px}.wo-wait{--wo-x:0px!important}.wo-trip-full-photo{height:clamp(230px,90vw,520px)}.hero-overlay{background:linear-gradient(90deg,#081b14db,#081b1455)}}
 @media(prefers-reduced-motion:reduce){.wo-wait{opacity:1;transform:none}.wo-enter{animation:none!important}}
+
+/* Cinematic discovery showcase: real catalogue, meaningful navigation. */
+.hero::before{background-size:var(--hero-fit,cover);background-position:var(--hero-position,center);opacity:1}
+.hero-overlay{background:linear-gradient(90deg,rgba(5,18,12,.91) 0%,rgba(5,18,12,.65) 40%,rgba(5,18,12,.13) 75%,rgba(5,18,12,.08));opacity:1}
+.hero h1{font-size:clamp(38px,6.5vw,86px);color:#fff;letter-spacing:-.045em;max-width:12ch}
+.hero p{color:#fff;text-shadow:0 2px 8px #0008}
+.wo-discovery{margin:clamp(30px,5vw,68px) auto;padding-inline:24px}
+.wo-discovery-header{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:22px}
+.wo-discovery-header h2{font-size:clamp(30px,4.4vw,55px);letter-spacing:-.04em;margin:3px 0 0}
+.wo-discovery-header>p{max-width:340px;color:var(--muted);margin:0}
+.wo-discovery-tabs{display:flex;gap:9px;overflow-x:auto;padding:4px 2px 14px}
+.wo-discovery-tabs button{white-space:nowrap;flex-shrink:0;padding:12px 19px;border:1px solid var(--line);border-radius:999px}
+.wo-discovery-tabs button[aria-pressed=true]{background:#153a2a;color:#fff;border-color:#153a2a}
+.wo-discovery-stage{display:grid;grid-template-columns:1.25fr 1fr;min-height:422px;border-radius:24px;overflow:hidden;background:#132d20;color:#f7f3e9;box-shadow:0 18px 45px #16362625}
+.wo-discovery-visual{min-height:360px;position:relative;overflow:hidden;background:#254934}
+.wo-discovery-visual>img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;animation:wo-photo-arrive .65s ease both}
+.wo-discovery-visual::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#09221790,transparent 60%);pointer-events:none}
+.wo-discovery-type{position:absolute;z-index:1;bottom:24px;left:24px;padding:9px 15px;background:#102a1cbb;color:white;border:1px solid #fff6;border-radius:30px;font-weight:650;backdrop-filter:blur(10px)}
+.wo-discovery-content{padding:clamp(24px,4vw,50px);display:flex;flex-direction:column;align-items:start;justify-content:center;gap:18px;min-width:0}
+.wo-discovery-story{animation:wo-text-in .58s ease both}
+.wo-discovery-story .kicker{color:#e8b87e;font-size:.78rem}
+.wo-discovery-story h3{color:#fff;font-size:clamp(26px,3vw,42px);line-height:1.08;letter-spacing:-.025em;margin:10px 0}
+.wo-discovery-meta{color:#d9e3d8;margin:4px 0 12px;font-size:.93rem}
+.wo-discovery-price{font-size:1.55rem;color:#f4c98d}
+.wo-discovery-price small{font-size:.78rem;color:#e1e9de;font-weight:400}
+.wo-discovery-poster{width:100%;height:145px;object-fit:contain;object-position:left center;border-radius:8px}
+.wo-discovery-actions,.wo-discovery-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.wo-discovery-actions .btn-primary{background:#d9582b;color:white}
+.wo-discovery-actions .btn-ghost,.wo-discovery-controls .btn-ghost{color:white;border-color:#9cb5a5;background:transparent}
+.wo-discovery-actions .btn-ghost:hover,.wo-discovery-controls .btn-ghost:hover{background:#456955}
+.wo-discovery-controls{border-top:1px solid #ffffff25;padding-top:14px;width:100%;justify-content:space-between}
+.wo-discovery-controls button:disabled{opacity:.35;cursor:not-allowed}
+.wo-discovery-controls button{min-width:44px;justify-content:center;font-size:1.2rem}
+@keyframes wo-photo-arrive{from{opacity:.55;transform:scale(1.045)}to{opacity:1;transform:scale(1)}}
+.trip-card-media.fit-fill .wo-cover-photo{object-fit:fill}
+.wo-booking-summary+.field[hidden]{display:none!important}
+.wo-booking-summary+.field{grid-column:1/-1}
+@media(max-width:720px){.hero-overlay{background:linear-gradient(0deg,#081a12eb,#081a1260 75%)}.hero h1{font-size:clamp(36px,11vw,54px)}.wo-discovery-header{display:block}.wo-discovery-header>p{margin-top:10px}.wo-discovery-stage{grid-template-columns:1fr}.wo-discovery-visual{min-height:265px}.wo-discovery-content{padding:24px}.wo-discovery{padding-inline:15px}.wo-discovery-poster{height:120px}}
+@media(prefers-reduced-motion:reduce){.wo-discovery-visual>img,.wo-discovery-story{animation:none!important}}
