@@ -300,6 +300,12 @@
 
     window.scrollTo({ top: 0, behavior: 'instant' });
 
+    if(viewName==='gallery'||viewName==='highlights'){
+      history.replaceState({route:'home'},'', '/#/home');
+      activeView='home';renderActiveView();updateNavState('home');
+      requestAnimationFrame(()=>{const button=document.querySelector('.wo-highlights-more');if(button&&button.getAttribute('aria-expanded')==='false')button.click();document.getElementById('highlights')?.scrollIntoView({behavior:'instant'});});
+      return;
+    }
     // Blog article routes must be resolved before the generic section router.
     // Without this branch, /blog/:slug falls back to the blog listing, so cards
     // appear clickable but never open their full article.
@@ -396,7 +402,7 @@
     if(!nav) return;
     nav.innerHTML = '';
 
-    const views = (state.views || DEFAULT_STATE.views).filter(v => v.enabled !== false && v.inNav !== false);
+    const views = (state.views || DEFAULT_STATE.views).filter(v => v.enabled !== false && v.inNav !== false && !['gallery','highlights'].includes(v.id) && !/^\/?(gallery|highlights)\/?$/.test(v.path||''));
     views.forEach(v => {
       const a = document.createElement('a');
       a.href = '#' + (v.path ? (v.path.startsWith('/') ? v.path : '/' + v.path) : '/' + v.id);
@@ -456,6 +462,7 @@
   function renderActiveView(){
     const container = $('#appMain');
     if(!container) return;
+    viewCleanups.splice(0).forEach(fn=>fn());
     container.innerHTML = '';
 
     const wrap = document.createElement('div');
@@ -541,44 +548,50 @@
     });parent.appendChild(section);
   }
 
-  // True projected 3D terrain mesh, drawn only on interaction (no large 3D dependency).
-  // Live catalogue discovery: every interaction leads to an existing category or trip.
-  function buildAdventureExplorer(){
-    const section=document.createElement('section');section.className='wo-discovery wrap';
-    const categories=allSections().filter(sec=>!sec.hidden && (sec.items||[]).length);
-    if(!categories.length)return section;
-    section.innerHTML='<header class="wo-discovery-header"><div><p class="kicker">Explore by experience</p><h2>Where does your heart take you?</h2></div><p>Choose your escape. Discover upcoming adventures and real trip details.</p></header><div class="wo-discovery-tabs" aria-label="Experience categories"></div><div class="wo-discovery-stage" aria-live="polite"></div>';
-    const tabs=section.querySelector('.wo-discovery-tabs'),stage=section.querySelector('.wo-discovery-stage');
-    let selected=categories.findIndex(sec=>sec.key==='treks');if(selected<0)selected=0;let current=0;
-    function makeButton(label,fn,cls='btn-ghost'){const btn=document.createElement('button');btn.type='button';btn.className=cls;btn.textContent=label;btn.onclick=fn;return btn;}
-    function render(){
-      const sec=categories[selected];const trips=(sec.items||[]);if(!trips.length)return;
-      current=(current+trips.length)%trips.length;
-      const item=trips[current],route=sec.key+'/'+(item.slug||item.id);
-      Array.from(tabs.children).forEach((t,i)=>t.setAttribute('aria-pressed',String(i===selected)));
-      stage.replaceChildren();
-      const visual=document.createElement('div');visual.className='wo-discovery-visual';
-      const photo=document.createElement('img');
-      const gallery=Array.isArray(sec.gallery)?sec.gallery:[],g=gallery[0];const scenery=(typeof g==='string'?g:g?.url)||item.coverImage?.url||window.WO_HERO_PHOTO;
-      photo.src=scenery;photo.alt=sec.kicker||sec.title||item.name;photo.loading='lazy';visual.appendChild(photo);
-      const label=document.createElement('span');label.className='wo-discovery-type';label.textContent=bookTypeFor(sec);visual.appendChild(label);
-      const content=document.createElement('div');content.className='wo-discovery-content';
-      const text=document.createElement('div');text.className='wo-discovery-story';text.innerHTML=`<span class="kicker">${escapeHtml(sec.title||sec.kicker||'Adventure')}</span><h3>${escapeHtml(item.name)}</h3><p class="wo-discovery-meta">${escapeHtml([item.days,item.pickup,item.dates].filter(Boolean).join(' · '))}</p>${item.cost?`<strong class="wo-discovery-price">₹${escapeHtml(item.cost)} <small>per person</small></strong>`:''}`;
-      content.appendChild(text);
-      if(item.coverImage?.url && item.coverImage.url!==scenery){const poster=document.createElement('img');poster.className='wo-discovery-poster';poster.src=item.coverImage.url;poster.alt=item.name+' trip poster';poster.loading='lazy';content.appendChild(poster);}
-      const actions=document.createElement('div');actions.className='wo-discovery-actions';
-      actions.append(makeButton('View trip details →',()=>navigate(route),'btn-primary'));
-      if(item.visibility?.booking!==false)actions.append(makeButton('Book now',()=>bookThis(sec.key,item.id,item)));
-      actions.append(makeButton('Explore all '+bookTypeFor(sec).toLowerCase()+'s',()=>navigate(sec.key)));
-      content.appendChild(actions);
-      const controls=document.createElement('div');controls.className='wo-discovery-controls';
-      const prev=makeButton('←',()=>{current--;render();});prev.setAttribute('aria-label','Previous trip');prev.disabled=trips.length<2;
-      const next=makeButton('→',()=>{current++;render();});next.setAttribute('aria-label','Next trip');next.disabled=trips.length<2;
-      const count=document.createElement('span');count.textContent=(current+1)+' / '+trips.length;controls.append(prev,count,next);content.appendChild(controls);
-      stage.append(visual,content);
+  // A scroll-directed short film. The visual panels are an illustrative story, not trip footage.
+  let viewCleanups=[];
+  function buildAdventureStory(){
+    const sec=document.createElement('section');
+    sec.className='wo-film';sec.id='adventure-story';
+    const chapters=[
+      {name:'The everyday',title:'Another day. Another deadline.',line:'Same roads. Same rush. When did life become a countdown to Friday?',pos:'0% 0%'},
+      {name:'The escape',title:'Switch off the noise.\nSwitch on the wonder.',line:'One road out of the city. A thousand reasons to look up.',pos:'100% 0%'},
+      {name:'The discovery',title:'Out of breath.\nBack to life.',line:'A new trail, a little courage, strangers who start to feel like friends.',pos:'0% 100%'},
+      {name:'The feeling',title:'Where does your heart take you?',line:'Come back with muddy shoes, a lighter mind and stories you will tell for years.',pos:'100% 100%'}
+    ];
+    sec.innerHTML='<div class="wo-film-intro wrap"><div><p class="kicker">A story for the restless</p><h2>There is more to life than the everyday.</h2></div><p>Scroll through a little escape, or play the journey.</p></div><div class="wo-film-track"><div class="wo-film-stage"><div class="wo-film-visual" aria-hidden="true"></div><div class="wo-film-shade"></div><div class="wo-film-top"><span>THE WANDERER OUTDOORS</span><span class="wo-film-chapter"></span></div><div class="wo-film-copy"><h3></h3><p></p><button class="wo-film-cta" hidden>Find your adventure ↗</button></div><div class="wo-film-bottom"><div class="wo-film-dots" aria-label="Story chapters"></div><div class="wo-film-controls"><button type="button" aria-label="Previous scene">←</button><button type="button" class="wo-film-play">Play story ▶</button><button type="button" aria-label="Next scene">→</button></div></div><div class="wo-film-progress"><i></i></div></div></div><p class="wo-film-credit wrap">An illustrative, AI-created visual story · Inspired by the Sahyadri outdoors.</p>';
+    const track=sec.querySelector('.wo-film-track'),stage=sec.querySelector('.wo-film-stage'),visual=sec.querySelector('.wo-film-visual'),copy=sec.querySelector('.wo-film-copy'),dots=sec.querySelector('.wo-film-dots'),play=sec.querySelector('.wo-film-play'),cta=sec.querySelector('.wo-film-cta');
+    let index=-1,timer=0,raf=0,playing=false,manualUntil=0;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    chapters.forEach((chapter,i)=>{
+      const layer=document.createElement('div');layer.className='wo-film-scene';layer.style.backgroundPosition=chapter.pos;visual.appendChild(layer);
+      const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label',chapter.name);dot.onclick=()=>{stop();jump(i);};dots.appendChild(dot);
+    });
+    function show(i){
+      i=Math.max(0,Math.min(chapters.length-1,i));if(index===i)return;index=i;
+      const chapter=chapters[i];visual.querySelectorAll('.wo-film-scene').forEach((layer,j)=>layer.classList.toggle('is-current',j===i));
+      dots.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+      sec.querySelector('.wo-film-chapter').textContent=String(i+1).padStart(2,'0')+' / 04 · '+chapter.name;
+      copy.querySelector('h3').textContent=chapter.title;copy.querySelector('p').textContent=chapter.line;cta.hidden=i!==chapters.length-1;
+      copy.classList.remove('wo-film-in');void copy.offsetWidth;copy.classList.add('wo-film-in');
+      sec.querySelector('.wo-film-progress i').style.width=((i+1)/chapters.length*100)+'%';
     }
-    categories.forEach((sec,i)=>{const btn=makeButton(sec.kicker||bookTypeFor(sec),()=>{selected=i;current=0;render();});tabs.append(btn);});
-    render();return section;
+    function jump(i){i=Math.max(0,Math.min(chapters.length-1,i));show(i);manualUntil=Date.now()+850;if(!reduced){const top=track.getBoundingClientRect().top+window.scrollY,range=Math.max(0,track.offsetHeight-stage.offsetHeight);window.scrollTo({top:top-Number.parseFloat(getComputedStyle(stage).top||0)+range*(i+.12)/chapters.length,behavior:'smooth'});}}
+    function stop(){clearInterval(timer);playing=false;play.textContent='Play story ▶';}
+    function update(){
+      raf=0;if(!track.isConnected||reduced||playing||Date.now()<manualUntil)return;
+      const bounds=track.getBoundingClientRect(),sticky=Number.parseFloat(getComputedStyle(stage).top)||0,range=track.offsetHeight-stage.offsetHeight;
+      if(range>0&&bounds.top<=sticky&&bounds.bottom>0){const p=Math.max(0,Math.min(.999,(sticky-bounds.top)/range));show(Math.floor(p*chapters.length));stage.style.setProperty('--film-drift',((p*chapters.length)%1*6)+'%');}
+    }
+    const scroll=()=>{if(!raf)raf=requestAnimationFrame(update);};
+    const interrupt=()=>{if(playing)stop();};
+    window.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);window.addEventListener('wheel',interrupt,{passive:true});window.addEventListener('touchstart',interrupt,{passive:true});
+    sec.querySelector('[aria-label="Previous scene"]').onclick=()=>{stop();jump(index-1);};
+    sec.querySelector('[aria-label="Next scene"]').onclick=()=>{stop();jump(index===chapters.length-1?0:index+1);};
+    play.onclick=()=>{if(playing){stop();return;}playing=true;play.textContent='Pause ❚❚';jump(0);timer=setInterval(()=>{if(index===chapters.length-1){stop();return;}jump(index+1);},4600);};
+    cta.onclick=()=>{stop();const featured=document.getElementById('featured-adventures');if(featured)featured.scrollIntoView({behavior:reduced?'instant':'smooth'});else navigate('treks');};
+    viewCleanups.push(()=>{stop();cancelAnimationFrame(raf);window.removeEventListener('scroll',scroll);window.removeEventListener('resize',scroll);window.removeEventListener('wheel',interrupt);window.removeEventListener('touchstart',interrupt);});
+    show(0);return sec;
   }
 
   function buildHomeView(){
@@ -609,7 +622,7 @@
     const heroCtaEl = heroSec.querySelector("#heroCta");
     if(heroCtaEl) heroCtaEl.addEventListener("click", function(e){ e.preventDefault(); openConfiguredDestination(state.hero.ctaHref || "#/treks"); });
     home.appendChild(heroSec);
-    home.appendChild(buildAdventureExplorer());
+    home.appendChild(buildAdventureStory());
 
     // Quick Category Discovery Pills
     const disc = document.createElement('div');
@@ -637,6 +650,7 @@
     // Featured Adventures Across Categories
     const featWrap = document.createElement('div');
     featWrap.className = 'wrap';
+    featWrap.id = 'featured-adventures';
     featWrap.style.cssText = 'padding:40px 24px;';
     featWrap.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:28px;flex-wrap:wrap;gap:14px;">
@@ -1279,76 +1293,54 @@
   }
 
   function buildHighlightsSectionEl(){
-    const sec = document.createElement('section');
-    sec.className = 'highlights';
-    sec.id = 'highlights';
-    sec.innerHTML = `
-      <div class="wrap">
-        <span class="kicker light" data-edit="highlights.kicker">${escapeHtml(state.highlights.kicker || 'Highlights')}</span>
-        <h2 data-edit="highlights.title">${escapeHtml(state.highlights.title || 'Trips on film.')}</h2>
-        <p data-edit="highlights.subtitle">${escapeHtml(state.highlights.subtitle || 'A taste of the trails, summits and sunsets our travellers experience.')}</p>
-        <div class="video-grid" id="videoGrid"></div>
-        <button class="btn-ghost light admin-only" id="addVideoBtn" style="margin-top:16px;">+ Add highlight</button>
-      </div>
-    `;
-
-    const grid = sec.querySelector('#videoGrid');
-    (state.highlights.items || []).forEach((hl, idx) => {
-      const c = document.createElement('div');
-      c.className = 'vc';
-      c.dataset.idx = idx;
-
-      if(hl.type === 'ig' && hl.code){
-        const iframe = document.createElement('iframe');
-        iframe.src = `https://www.instagram.com/p/${hl.code}/embed/`;
-        iframe.allowTransparency = true;
-        c.appendChild(iframe);
-      } else if(hl.type === 'yt' && hl.videoId){
-        const iframe = document.createElement('iframe');
-        iframe.src = `https://www.youtube.com/embed/${hl.videoId}`;
-        iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
-        c.appendChild(iframe);
-      } else if(hl.type === 'video' && hl.src){
-        const v = document.createElement('video');
-        v.src = hl.src;
-        v.controls = true;
-        c.appendChild(v);
-      } else {
-        const img = document.createElement('img');
-        img.className = 'vc-img';
-        img.src = hl.src || PH.trek;
-        img.alt = hl.caption || '';
-        c.appendChild(img);
-        const play = document.createElement('div');
-        play.className = 'vc-play';
-        play.textContent = '▶';
-        c.appendChild(play);
-      }
-
-      if(hl.caption){
-        const cap = document.createElement('div');
-        cap.className = 'vc-caption';
-        cap.textContent = hl.caption;
-        c.appendChild(cap);
-      }
-
-      c.addEventListener('click', (e) => {
-        if(document.body.classList.contains('admin-mode')){
-          if(confirm('Remove this highlight?')){
-            state.highlights.items.splice(idx, 1);
-            saveState();
-            renderActiveView();
-          }
-          return;
-        }
-        openLightbox(hl.src || hl);
-      });
-      grid.appendChild(c);
-    });
-
-    const addBtn = sec.querySelector('#addVideoBtn');
-    if(addBtn) addBtn.addEventListener('click', () => addHighlight());
-    return sec;
+    const sec=document.createElement('section');sec.className='highlights wo-highlights';sec.id='highlights';
+    sec.innerHTML=`<div class="wrap"><span class="kicker light" data-edit="highlights.kicker">${escapeHtml(state.highlights.kicker||'Highlights')}</span><h2 data-edit="highlights.title">${escapeHtml(state.highlights.title||'Trips on film.')}</h2><p data-edit="highlights.subtitle">${escapeHtml(state.highlights.subtitle||'A taste of trails, summits and sunsets.')}</p><div class="wo-arc" aria-label="Trip highlights carousel"></div><div class="wo-arc-controls"><button type="button" aria-label="Previous highlight">←</button><button type="button" class="wo-arc-pause">Pause loop ❚❚</button><button type="button" aria-label="Next highlight">→</button><span class="wo-arc-count" aria-live="polite"></span></div><button type="button" class="wo-highlights-more" aria-expanded="false" aria-controls="wo-all-highlights">Explore more <span>↗</span></button><div class="wo-all-highlights" id="wo-all-highlights" hidden></div><a class="wo-ig-link" href="https://www.instagram.com/the_wanderer_outdoors/" target="_blank" rel="noopener noreferrer">Follow our adventures on Instagram ↗</a><button class="btn-ghost light admin-only" id="addVideoBtn">+ Add highlight</button></div>`;
+    const original=(state.highlights.items||[]).filter(Boolean);
+    // Curated, verified links from the company's Instagram profile. No scraped media or live API credentials.
+    const social=[
+      {type:'iglink',href:'https://www.instagram.com/the_wanderer_outdoors/reel/DhBD0WFxvPd/',caption:'Family outings · Little adventures, big memories',kind:'Family outings',theme:'family'},
+      {type:'iglink',href:'https://www.instagram.com/the_wanderer_outdoors/reel/Dg9-2R4IAer/',caption:'The Hidden Oasis · Farm experiences',kind:'Farm trails',theme:'farm'},
+      {type:'iglink',href:'https://www.instagram.com/stories/highlights/18045745039679988/',caption:'Rajgad',kind:'Sahyadri treks',theme:'trek'},
+      {type:'iglink',href:'https://www.instagram.com/stories/highlights/18073195648779028/',caption:'Aadrai',kind:'Sahyadri treks',theme:'forest'},
+      {type:'iglink',href:'https://www.instagram.com/stories/highlights/18100700551904769/',caption:'Ladakh',kind:'Himalayan journeys',theme:'mountain'},
+      {type:'iglink',href:'https://www.instagram.com/stories/highlights/18121784386516721/',caption:'Manali',kind:'Mountain escapes',theme:'mountain'},
+      {type:'iglink',href:'https://www.instagram.com/stories/highlights/18087518114625232/',caption:'Rajmachi',kind:'Sahyadri treks',theme:'trek'}
+    ];
+    const items=[...social,...original],arc=sec.querySelector('.wo-arc'),all=sec.querySelector('.wo-all-highlights'),pause=sec.querySelector('.wo-arc-pause'),more=sec.querySelector('.wo-highlights-more'),reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let center=0,paused=reduced,inView=false,timer=0,observer=null;
+    function mediaLink(hl){
+      if(hl.type==='iglink')return hl.href;
+      if(hl.type==='ig'&&/^[\w-]+$/.test(hl.code||''))return 'https://www.instagram.com/p/'+hl.code+'/';
+      if(hl.type==='yt'&&/^[\w-]+$/.test(hl.videoId||''))return 'https://www.youtube.com/watch?v='+hl.videoId;
+      if(hl.type==='video'&&/^https:\/\//.test(hl.src||''))return hl.src;
+      return null;
+    }
+    function card(hl,i,loop){
+      const c=document.createElement('article');c.className='wo-highlight-card';c.dataset.idx=i;
+      const imgSrc=hl.type==='photo'||!hl.type?(hl.src||typeof hl==='string'&&hl):null;
+      if(imgSrc&&typeof imgSrc==='string'){const img=document.createElement('img');img.src=imgSrc;img.alt=hl.caption||'Trip highlight';img.loading='lazy';c.appendChild(img);}
+      else{const backdrop=document.createElement('div');backdrop.className='wo-highlights-art theme-'+(hl.theme||'trek');backdrop.innerHTML='<span>WANDERER<br>OUTDOORS</span>';c.appendChild(backdrop);}
+      const cap=document.createElement('div');cap.className='wo-highlight-caption';
+      const label=document.createElement('span');label.textContent=hl.kind|| (mediaLink(hl)?'Watch the original':'Trip highlight');cap.appendChild(label);
+      const title=document.createElement('strong');title.textContent=hl.caption||'From the trails';cap.appendChild(title);
+      const button=document.createElement('button');button.type='button';button.className='wo-highlight-open';button.textContent=mediaLink(hl)?'View original ↗':'View photo ↗';
+      button.onclick=()=>{if(loop&&i!==center){move(i-center);return;}const link=mediaLink(hl);if(link)window.open(link,'_blank','noopener,noreferrer');else if(imgSrc)openLightbox(imgSrc,original.filter(x=>x.type==='photo'&&x.src).map(x=>x.src));};cap.appendChild(button);c.appendChild(cap);
+      if(loop){c.addEventListener('click',e=>{if(e.target===button)return;if(i!==center)move(i-center);});}
+      return c;
+    }
+    const cards=items.map((hl,i)=>card(hl,i,true));cards.forEach(c=>arc.appendChild(c));
+    function draw(){cards.forEach((c,i)=>{let delta=(i-center+items.length)%items.length;if(delta>items.length/2)delta-=items.length;c.style.setProperty('--arc-i',delta);c.style.setProperty('--arc-dist',Math.abs(delta));c.style.zIndex=String(10-Math.abs(delta));c.classList.toggle('is-active',delta===0);c.classList.toggle('is-outside',Math.abs(delta)>2);c.setAttribute('aria-hidden',String(Math.abs(delta)>2));c.querySelector('button').tabIndex=Math.abs(delta)>2?-1:0;});sec.querySelector('.wo-arc-count').textContent=(center+1)+' / '+items.length;}
+    function move(d){center=(center+d+items.length)%items.length;draw();}
+    function syncTimer(){clearInterval(timer);if(inView&&!paused)timer=setInterval(()=>move(1),3500);pause.textContent=paused?'Play loop ▶':'Pause loop ❚❚';}
+    function shift(d){paused=true;syncTimer();move(d);}
+    sec.querySelector('[aria-label="Previous highlight"]').onclick=()=>shift(-1);sec.querySelector('[aria-label="Next highlight"]').onclick=()=>shift(1);pause.onclick=()=>{paused=!paused;syncTimer();};
+    let startX=null;arc.addEventListener('pointerdown',e=>{startX=e.clientX;});arc.addEventListener('pointerup',e=>{if(startX!==null&&Math.abs(e.clientX-startX)>45)shift(e.clientX<startX?1:-1);startX=null;});
+    arc.addEventListener('focusin',()=>{paused=true;syncTimer();});arc.addEventListener('pointerenter',()=>{clearInterval(timer);});arc.addEventListener('pointerleave',syncTimer);
+    if(window.IntersectionObserver){observer=new IntersectionObserver(entries=>{inView=entries[0].isIntersecting;syncTimer();},{threshold:.25});observer.observe(arc);}
+    else{inView=true;syncTimer();}
+    more.onclick=()=>{const open=more.getAttribute('aria-expanded')==='true';more.setAttribute('aria-expanded',String(!open));all.hidden=open;more.innerHTML=open?'Explore more <span>↗</span>':'Show less <span>↑</span>';if(!open&&!all.childElementCount)items.forEach((hl,i)=>all.appendChild(card(hl,i,false)));};
+    sec.querySelector('#addVideoBtn').onclick=addHighlight;
+    viewCleanups.push(()=>{clearInterval(timer);if(observer)observer.disconnect();});draw();syncTimer();return sec;
   }
 
   function addHighlight(){
