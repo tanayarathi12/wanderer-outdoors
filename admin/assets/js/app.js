@@ -194,7 +194,7 @@
   /* ---------------- Interactive Image Crop & Framing Modal ---------------- */
   function openCropModal(file, onConfirm) {
     if (!file || !file.type || !file.type.startsWith("image/")) {
-      return onConfirm(file);
+      toast("Please choose an image file.", false); return;
     }
     var reader = new FileReader();
     reader.onload = function(ev) {
@@ -202,8 +202,10 @@
       img.onload = function() {
         showCropDialog(img, file, onConfirm);
       };
+      img.onerror = function(){ toast("This image could not be opened. Try JPG, PNG or WebP.", false); };
       img.src = ev.target.result;
     };
+    reader.onerror = function(){ toast("Could not read the selected image.", false); };
     reader.readAsDataURL(file);
   }
 
@@ -240,7 +242,8 @@
       { id: "16:9", label: "16:9 Landscape" },
       { id: "4:3", label: "4:3 Standard" },
       { id: "1:1", label: "1:1 Square" },
-      { id: "3:4", label: "3:4 Portrait" }
+      { id: "3:4", label: "3:4 Portrait" },
+      { id: "9:16", label: "9:16 Reel cover" }
     ];
 
     var btnContainer = el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "12px" } });
@@ -323,6 +326,7 @@
       if (currentRatio === "4:3") targetRatio = 4 / 3;
       if (currentRatio === "1:1") targetRatio = 1.0;
       if (currentRatio === "3:4") targetRatio = 3/4;
+      if (currentRatio === "9:16") targetRatio = 9/16;
 
       var boxW = cw - 60;
       var boxH = boxW / targetRatio;
@@ -411,6 +415,7 @@
           if (currentRatio === "4:3") targetRatio = 4 / 3;
           if (currentRatio === "1:1") targetRatio = 1.0;
       if (currentRatio === "3:4") targetRatio = 3/4;
+      if (currentRatio === "9:16") targetRatio = 9/16;
 
           var cw = canvas.width;
           var ch = canvas.height;
@@ -456,7 +461,7 @@
     var dialog = el("div", {
       style: {
         background: "#141f17", border: "1px solid #28422f", borderRadius: "16px",
-        padding: "20px", maxWidth: "600px", width: "100%", boxShadow: "0 24px 64px rgba(0,0,0,0.6)"
+        padding: "clamp(12px, 4vw, 20px)", maxWidth: "600px", width: "100%", maxHeight: "calc(100dvh - 32px)", overflowY: "auto", boxSizing: "border-box", boxShadow: "0 24px 64px rgba(0,0,0,0.6)"
       }
     }, [header, btnContainer, canvas, zoomRow, footer]);
 
@@ -1506,7 +1511,7 @@ function imageField(label, url, onChange) {
       text("Subtitle", h.subtitle, function (v) { h.subtitle = v; }, { textarea: true })
     ]));
     p.appendChild(card("Instagram links in homepage loop", [
-      el("p",{class:"tip"},["Edit, reorder or remove your curated Instagram links here. The public site links to the original posts; it does not need a social media password."]),
+      el("p",{class:"tip"},["Edit, reorder or remove your curated Instagram links here. Upload a cover directly (9:16 recommended), crop it if desired, and save. Changing an Instagram link does not automatically replace a custom cover; upload its new cover too. Original links retain their built-in covers unless replaced."]),
       makeRepeater(h.socialLinks || (h.socialLinks = [
         {href:"https://www.instagram.com/the_wanderer_outdoors/reel/DhBD0WFxvPd/",caption:"Family outings · Little adventures, big memories",kind:"Family outings",enabled:true},
         {href:"https://www.instagram.com/thehiddenoasispune/reel/Dg9-2R4IAer/",caption:"The Hidden Oasis · Farm experiences",kind:"Farm trails",enabled:true},
@@ -1518,12 +1523,13 @@ function imageField(label, url, onChange) {
       ]),function(it,i,cb){
         return el("div",{class:"section-block"},[
           text("Instagram URL",it.href||"",function(v){it.href=v;}),
+          imageField("Reel cover image",it.thumb||"",function(v){it.thumb=v;}),
           text("Caption",it.caption||"",function(v){it.caption=v;}),
           text("Category",it.kind||"",function(v){it.kind=v;}),
           el("label",{class:"inline"},[el("input",{type:"checkbox",checked:it.enabled!==false,onchange:function(e){it.enabled=e.target.checked;markDirty();}}),"Show in homepage carousel"]),
           el("div",{class:"inline"},[el("button",{class:"btn btn-ghost mini",onclick:cb.up},["↑"]),el("button",{class:"btn btn-ghost mini",onclick:cb.down},["↓"]),el("button",{class:"btn btn-danger mini",onclick:cb.remove},["Remove"])])
         ]);
-      },function(){return {href:"",caption:"",kind:"",enabled:true};})
+      },function(){return {href:"",thumb:"",caption:"",kind:"",enabled:true};})
     ]));
     p.appendChild(card("Gallery / video items", [
       makeRepeater(h.items || (h.items = []), function (it, i, cb) {
