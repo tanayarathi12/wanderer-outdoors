@@ -54,8 +54,8 @@
     toast._t = setTimeout(function () { t.classList.remove("show"); }, 2600);
   }
 
-  function markDirty() { dirty = true; var b = $("#saveBtn"); if (b) b.textContent = "Save to site •"; }
-  function cleanDirty() { dirty = false; var b = $("#saveBtn"); if (b) b.textContent = "Save to site"; }
+  function markDirty() { dirty = true; var b = $("#saveBtn"); if (b) b.textContent = (window.Backend && Backend.previewOnly ? "Save preview draft" : "Save to site") + " •"; }
+  function cleanDirty() { dirty = false; var b = $("#saveBtn"); if (b) b.textContent = window.Backend && Backend.previewOnly ? "Save preview draft" : "Save to site"; }
 
   /* ---------------- merge helpers ---------------- */
   function mergeState(remote) {
@@ -481,35 +481,85 @@ function imageField(label, url, onChange) {
     var fileInput = el("input", { type: "file", accept: "image/*", style: { display: "none" } });
     var uploadBtn = el("button", { class: "btn btn-ghost mini", onclick: function () { fileInput.click(); } }, ["Upload"]);
     var removeBtn = el("button", { class: "btn btn-danger mini", onclick: function () {
-      onChange(""); urlInput.value = ""; preview.src = ""; preview.style.display = "none";
+      onChange(""); markDirty(); urlInput.value = ""; preview.src = ""; preview.style.display = "none";
     } }, ["Remove"]);
     urlInput.addEventListener("input", function () {
-      var v = urlInput.value.trim(); onChange(v);
+      var v = urlInput.value.trim(); onChange(v); markDirty();
       preview.src = v; preview.style.display = v ? "" : "none";
     });
     fileInput.addEventListener("change", function () {
       var f = fileInput.files && fileInput.files[0];
       if (!f) return;
       fileInput.value = "";
-      openCropModal(f, async function(processedFile) {
+      // Preserve original photo; cropping is never required.
+      (async function(processedFile) {
         uploadBtn.textContent = "Uploading…";
-        var r = await window.Backend.uploadImage(processedFile);
+        var r = await uploadPublicAsset(processedFile, "image");
         uploadBtn.textContent = "Upload";
         if (r && r.ok) {
-          onChange(r.url); urlInput.value = r.url; preview.src = r.url; preview.style.display = "";
-          toast("Image uploaded to site-images storage ✓");
+          onChange(r.url); markDirty(); urlInput.value = r.url; preview.src = r.url; preview.style.display = "";
+          toast(Backend.previewOnly ? "Image added to local preview draft." : "Original image uploaded ✓");
         } else {
           toast("Upload failed — " + ((r && r.error) || "check storage bucket") + ". You can paste a URL.", false);
         }
-      });
+      })(f);
     });
     var ctrl = el("div", { class: "controls" }, [urlInput, el("div", { class: "inline" }, [uploadBtn, removeBtn, fileInput])]);
     return field(label, el("div", { class: "imgfield" }, [preview, ctrl]));
   }
 
+  // Preview uploads stay in the local browser; production uploads use editor-controlled storage.
+  async function uploadPublicAsset(file, type) {
+    try {
+      if(!file || !file.size) return {ok:false,error:"Empty file"};
+      if(type === "pdf" && (file.type !== "application/pdf" || (await file.slice(0,5).text()) !== "%PDF-")) return {ok:false,error:"Select a valid PDF"};
+      if(type === "image" && !/^image\/(jpeg|png|webp|gif|avif)$/.test(file.type)) return {ok:false,error:"Use a JPG, PNG, WebP, GIF or AVIF image"};
+      if(file.size > (Backend.previewOnly ? 2 : 10)*1024*1024) return {ok:false,error:Backend.previewOnly ? "Preview limit: 2 MB per file; use a smaller sample" : "File limit: 10 MB"};
+      if(Backend.previewOnly){
+        var url = await new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(reader.result);};reader.onerror=reject;reader.readAsDataURL(file);});
+        return {ok:true,url:url};
+      }
+      return await Backend.uploadImage(file, "trip-assets/"+Date.now()+"_"+Math.random().toString(36).slice(2)+"_"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_"));
+    }catch(e){return {ok:false,error:e.message||"Upload failed"};}
+  }
+  function detailRow(title, controls, cb){
+    return el("div",{class:"card",style:{margin:"8px 0"}},[
+      el("div",{class:"inline"},[el("strong",{},[title]),el("button",{class:"btn btn-ghost mini",onclick:cb.up},["↑"]),el("button",{class:"btn btn-ghost mini",onclick:cb.down},["↓"]),el("button",{class:"btn btn-danger mini",onclick:cb.remove},["Remove"])]),
+      ...controls
+    ]);
+  }
+  function documentsEditor(item){
+    item.documents = item.documents || [];
+    return card("Detailed trip information · PDFs, posters & text",[
+      el("p",{class:"tip"},["Add as many named sections as you need. PDF brochures, posters, terms, detailed schedules and text are shown on the trip details page. Only upload public information. Preview files are local to this browser (2 MB per file, browser storage permitting)."]),
+      makeRepeater(item.documents,function(doc,i,cb){
+        var controls=[text("Display title",doc.title,function(v){doc.title=v;}),selectField("Format",doc.type,[{value:"pdf",label:"PDF brochure"},{value:"image",label:"Poster / image"},{value:"text",label:"Detailed text"}],function(v){doc.type=v;doc.url="";doc.text="";cb.rerender();})];
+        if(doc.type==="text") controls.push(text("Full information",doc.text,function(v){doc.text=v;},{textarea:true}));
+        else {
+          var urlField=text("Public HTTPS file URL (or upload below)",doc.url && !doc.url.startsWith("data:") ? doc.url : "",function(v){doc.url=v.trim();});
+          var status=el("span",{class:"tip"},[doc.url?"File attached":"No file attached"]);
+          var input=el("input",{type:"file",accept:doc.type==="pdf"?"application/pdf":"image/jpeg,image/png,image/webp,image/gif,image/avif"});
+          input.addEventListener("change",async function(){
+            var f=input.files[0];if(!f)return;input.disabled=true;status.textContent="Uploading…";
+            var result=await uploadPublicAsset(f,doc.type);
+            input.disabled=false;input.value="";
+            if(result.ok){doc.url=result.url;if(!doc.title)doc.title=f.name;markDirty();cb.rerender();toast("File attached.");}
+            else {status.textContent=result.error;toast(result.error,false);}
+          });
+          controls.push(urlField,el("div",{class:"inline"},[input,status]));
+        }
+        return detailRow("Information "+(i+1),controls,cb);
+      },function(){return {type:"pdf",title:"",url:"",text:""};})
+    ]);
+  }
+
   /* ---------------- save & sync ---------------- */
   async function save() {
-    if (window.Backend && Backend.previewOnly) {toast("Preview only — no changes saved to the live site.",false);return;}
+    if (window.Backend && Backend.previewOnly) {
+      try { localStorage.setItem("wo.preview.content.v2",JSON.stringify(state)); cleanDirty(); toast("Preview draft saved in this browser only."); }
+      catch(e){toast("Preview storage is full. Remove large test files or use document URLs.",false);}
+      return;
+    }
     if (!state) return;
     if (!contentLoaded) { toast("Publishing disabled: live content was not loaded. Reload the Control Room first.", false); return; }
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
@@ -811,7 +861,8 @@ function imageField(label, url, onChange) {
       text("Button link (e.g. /treks or https://…)", h.ctaHref, function (v) { h.ctaHref = v; }),
       el("div", { style: { marginTop: "12px", borderTop: "1px solid #25312a", paddingTop: "12px" } }, [
         el("strong", { style: { display: "block", marginBottom: "8px", color: "#6cc28f" } }, ["Hero Section Background Photo"]),
-        imageField("Hero Photo (Upload to Supabase Storage or paste URL)", h.bg, function (v) { h.bg = v; }),
+        imageField("Hero Photo (Full original or URL)", h.bg, function (v) { h.bg = v; }),
+        selectField("Hero photo display",h.imageFit||"contain",[{value:"contain",label:"Full image — no cropping"},{value:"cover",label:"Fill screen — may crop"}],function(v){h.imageFit=v;}),
         el("div", { class: "inline", style: { marginTop: "8px" } }, [
           el("button", { class: "btn btn-ghost mini", onclick: function() {
             h.bg = heroDefaultImg;
@@ -1143,7 +1194,7 @@ function imageField(label, url, onChange) {
         itContent.appendChild(text("Pick-up / Meeting Point (e.g. Ex-Pune, Mumbai Airport, Base village)", item.pickup || "", function(v){ item.pickup = v; markDirty(); }, { placeholder: "e.g. Ex-Pune / Base village" }));
 
         // Image Display Fit
-        var fitVal = item.imageFit || 'cover';
+        var fitVal = item.imageFit || 'contain';
         var fitOpts = ['cover', 'contain'].map(function(f){
           var o = el("option", { value: f }, [f === 'cover' ? 'Cover (fill frame, may crop)' : 'Contain (show full image)']);
           if (fitVal === f) o.selected = true;
@@ -1151,7 +1202,7 @@ function imageField(label, url, onChange) {
         });
         var fitSelect = el("select", {
           style: { width: "100%", padding: "8px 10px", background: "#0c140f", border: "1px solid #243c2a", borderRadius: "6px", color: "#fff", fontSize: "13px" },
-          onchange: function(e){ item.imageFit = e.target.value; markDirty(); }
+          onchange: function(e){ item.imageFit = e.target.value; item.imageFitExplicit=true; markDirty(); }
         }, fitOpts);
         itContent.appendChild(el("div", { style: { margin: "10px 0" } }, [
           el("label", { style: { display: "block", fontSize: "12.5px", fontWeight: "600", marginBottom: "4px", color: "#6cc28f" } }, ["Cover Image Display Mode"]),
@@ -1242,6 +1293,24 @@ function imageField(label, url, onChange) {
           ])
         ]);
         itContent.appendChild(visBox);
+
+        itContent.appendChild(documentsEditor(item));
+        item.itinerary=item.itinerary||[];
+        itContent.appendChild(card("Day-by-day itinerary",[
+          makeRepeater(item.itinerary,function(d,i,cb){return detailRow("Day "+(i+1),[
+            text("Day / time",d.day,function(v){d.day=v;}),
+            text("Heading",d.title,function(v){d.title=v;}),
+            text("Full schedule",d.desc,function(v){d.desc=v;},{textarea:true})
+          ],cb);},function(){return {day:"Day "+(item.itinerary.length+1),title:"",desc:""};})
+        ]));
+        item.gallery=item.gallery||[];
+        itContent.appendChild(card("Trip photo gallery",[
+          makeRepeater(item.gallery,function(g,i,cb){return detailRow("Photo "+(i+1),[imageField("Full image",g.url,function(v){g.url=v;})],cb);},function(){return {url:"",path:""};})
+        ]));
+        item.faqs=item.faqs||[];
+        itContent.appendChild(card("Trip-specific FAQs",[
+          makeRepeater(item.faqs,function(f,i,cb){return detailRow("Question "+(i+1),[text("Question",f.q,function(v){f.q=v;}),text("Answer",f.a,function(v){f.a=v;},{textarea:true})],cb);},function(){return {q:"",a:""};})
+        ]));
 
         // Highlights
         var hlStr = (item.highlights || []).join("\n");
@@ -1842,11 +1911,12 @@ function imageField(label, url, onChange) {
   /* ---------------- Init Control Room ---------------- */
   async function init() {
     if(window.Backend && Backend.previewOnly){
-      var previewBanner=el("div",{style:{padding:"10px 16px",background:"#f3d28b",color:"#292616",fontWeight:"700",textAlign:"center"}},["PREVIEW — live data changes and payments are disabled"]);
+      var previewBanner=el("div",{style:{padding:"10px 16px",background:"#f3d28b",color:"#292616",fontWeight:"700",textAlign:"center"}},["PREVIEW — content drafts stay in this browser; live bookings and payments are disabled"]);
       document.body.prepend(previewBanner);
     }
     // 1. Wire topbar & sidebar buttons
     var saveBtn = $("#saveBtn"); if (saveBtn) saveBtn.addEventListener("click", save);
+    if(Backend.previewOnly && saveBtn){saveBtn.textContent="Save preview draft";saveBtn.insertAdjacentElement("afterend",el("button",{class:"btn btn-ghost",onclick:function(){if(confirm("Discard only this browser’s preview draft?")){localStorage.removeItem("wo.preview.content.v2");location.reload();}}},["Reset preview draft"]));}
     var signOutBtn = $("#signOutBtn"); if (signOutBtn) signOutBtn.addEventListener("click", signOut);
 
     Array.from(document.querySelectorAll(".sidebar .nav[data-panel]")).forEach(function (btn) {
@@ -1971,6 +2041,7 @@ function imageField(label, url, onChange) {
     } catch(e) {
       console.warn('[Control Room] loadContent error:', e && e.message);
     }
+    if(Backend.previewOnly){try{var draft=localStorage.getItem("wo.preview.content.v2");if(draft)remote=JSON.parse(draft);}catch(e){}}
     contentLoaded = !!(remote && Object.keys(remote).length);
     if (!contentLoaded && $("#saveBtn")) $("#saveBtn").disabled=true;
     if (!remote) {
