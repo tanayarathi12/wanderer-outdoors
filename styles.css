@@ -2035,3 +2035,36 @@ body{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){
   .wo-enter,.wo-highlights .wo-arc.wo-enter{animation:none!important;opacity:1;transform:none}
 }
+
+/* More expressive cinematic entry motion, without changing the approved layout. */
+@keyframes wo-hero-glide{
+  from{opacity:.05;transform:translate3d(0,52px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+.hero .hero-inner>h1{animation:wo-hero-glide 1.45s cubic-bezier(.18,.72,.2,1) .08s both}
+.hero .hero-inner>p:nth-child(2){animation:wo-hero-glide 1.35s cubic-bezier(.18,.72,.2,1) .34s both}
+.hero .hero-inner>.hero-actions:nth-child(3){animation:wo-hero-glide 1.3s cubic-bezier(.18,.72,.2,1) .61s both}
+.wo-intro-playing .hero .hero-inner>*{animation-play-state:paused!important}
+.wo-highlights>.wrap>.kicker,.wo-film-intro .kicker{display:inline-block}
+.wo-motion-ready{opacity:.68;transform:translate3d(0,40px,0)}
+@keyframes wo-visible-glide{
+  from{opacity:.68;transform:translate3d(0,40px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+.wo-enter{animation:wo-visible-glide 1.24s cubic-bezier(.19,.71,.24,1) var(--wo-delay,0ms) both}
+.wo-highlights.wo-motion-ready{opacity:.93;transform:translate3d(0,50px,0)}
+@keyframes wo-highlight-section-glide{
+  from{opacity:.93;transform:translate3d(0,50px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+.wo-highlights.wo-enter{animation:wo-highlight-section-glide 1.48s cubic-bezier(.19,.71,.24,1) both}
+.wo-highlights .wo-arc.wo-enter{animation-duration:1.36s}
+.wo-motion-ready:focus-within{opacity:1;transform:none}
+.wo-enter:focus-within{animation:none;opacity:1;transform:none}
+@media(max-width:720px){
+  .wo-motion-ready{transform:translate3d(0,40px,0)}
+}
+@media(prefers-reduced-motion:reduce){
+  .hero .hero-inner>h1,.hero .hero-inner>p,.hero .hero-inner>.hero-actions,.wo-enter,.wo-highlights.wo-enter,.wo-highlights .wo-arc.wo-enter{animation:none!important;opacity:1;transform:none}
+  .wo-motion-ready,.wo-highlights.wo-motion-ready{opacity:1;transform:none}
+}
