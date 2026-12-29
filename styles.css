@@ -2013,3 +2013,25 @@ body{overflow-x:clip}
   .wo-all-highlights:not([hidden]){grid-template-columns:minmax(0,1fr)}
 }
 @media(max-height:600px) and (max-width:720px){.wo-film-track{height:auto}}
+
+/* Soft scroll entries; never make a section invisible while the visitor scrolls. */
+.wo-wait{opacity:1;transform:none}
+@keyframes wo-soft-entry{
+  from{opacity:.42;transform:translate3d(0,24px,0)}
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+.wo-enter{animation:wo-soft-entry .68s cubic-bezier(.2,.75,.24,1) var(--wo-delay,0ms) both}
+.wo-highlights .wo-arc.wo-enter{animation-duration:.78s}
+.wo-film-credit{margin-bottom:0}
+.cat-pill-row{flex-wrap:wrap;overflow:visible!important;justify-content:flex-start}
+.cat-pill-row>a{max-width:100%;white-space:normal;justify-content:center;text-align:center;min-width:0}
+@media(max-width:720px){
+  .wo-film-track{height:auto;padding-bottom:0}
+  .wo-film-stage{position:relative;top:0}
+  .wo-film-credit{margin-top:8px;text-align:center;line-height:1.4}
+  .cat-pill-row{gap:8px!important;justify-content:center}
+  .cat-pill-row>a{flex:1 1 auto!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .wo-enter,.wo-highlights .wo-arc.wo-enter{animation:none!important;opacity:1;transform:none}
+}
