@@ -425,21 +425,23 @@
   function enhanceViewMotion(root){
     if(revealObserver) revealObserver.disconnect();
     if(!window.IntersectionObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const elements = root.querySelectorAll('.view-home > .wrap, .category-header, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
+    // Animate individual parts, never hide an entire section or navigation group.
+    const elements = root.querySelectorAll('.wo-film-intro .kicker, .wo-film-intro h2, .wo-film-intro > p, #featured-adventures > div:first-child .kicker, #featured-adventures > div:first-child h2, #featured-adventures > div:first-child a, .wo-highlights > .wrap > .kicker, .wo-highlights > .wrap > h2, .wo-highlights > .wrap > p, .wo-highlights .wo-arc, .wo-highlights .wo-arc-controls, .wo-highlights .wo-highlights-more, .category-header > *, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
     revealObserver = new IntersectionObserver(entries => {
       entries.forEach(entry => {
         if(!entry.isIntersecting) return;
         const el = entry.target;
         revealObserver.unobserve(el);
-        // Animate only once, and do not leave a transform on sticky/hoverable elements.
-        el.classList.remove('wo-wait'); el.classList.add('wo-enter');
+        el.classList.add('wo-enter');
         el.addEventListener('animationend', () => el.classList.remove('wo-enter'), {once:true});
       });
-    }, {threshold:0.08,rootMargin:'0px 0px -45px 0px'});
+    }, {threshold:0.02,rootMargin:'0px 0px 12px 0px'});
     elements.forEach((el,i) => {
-      el.style.setProperty('--wo-delay', (Math.min(i % 3,2)*125)+'ms');
-      el.style.setProperty('--wo-x', (i%2 ? '46px' : '-46px'));
-      if(el.getBoundingClientRect().top > innerHeight * .82) el.classList.add('wo-wait');
+      const delay=el.matches('.wo-highlights .kicker,.wo-film-intro .kicker,#featured-adventures .kicker')?0:
+        el.matches('.wo-highlights h2,.wo-film-intro h2,#featured-adventures h2')?80:
+        el.matches('.wo-highlights > .wrap > p,.wo-film-intro > p')?150:(i%3)*45;
+      el.style.setProperty('--wo-delay',delay+'ms');
+      el.style.setProperty('--wo-x','0px');
       revealObserver.observe(el);
     });
   }
@@ -576,11 +578,17 @@
       copy.classList.remove('wo-film-in');void copy.offsetWidth;copy.classList.add('wo-film-in');
       sec.querySelector('.wo-film-progress i').style.width=((i+1)/chapters.length*100)+'%';
     }
-    function jump(i){i=Math.max(0,Math.min(chapters.length-1,i));show(i);manualUntil=Date.now()+850;if(!reduced){const top=track.getBoundingClientRect().top+window.scrollY,range=Math.max(0,track.offsetHeight-stage.offsetHeight);window.scrollTo({top:top-Number.parseFloat(getComputedStyle(stage).top||0)+range*(i+.12)/chapters.length,behavior:'smooth'});}}
+    function jump(i){i=Math.max(0,Math.min(chapters.length-1,i));show(i);manualUntil=Date.now()+1800;if(!reduced&&!window.matchMedia('(max-width:720px)').matches){const top=track.getBoundingClientRect().top+window.scrollY,range=Math.max(0,track.offsetHeight-stage.offsetHeight);window.scrollTo({top:top-Number.parseFloat(getComputedStyle(stage).top||0)+range*(i+.12)/chapters.length,behavior:'smooth'});}}
     function stop(){clearInterval(timer);playing=false;play.textContent='Play story ▶';}
     function update(){
       raf=0;if(!track.isConnected||reduced||playing||Date.now()<manualUntil)return;
       const bounds=track.getBoundingClientRect(),sticky=Number.parseFloat(getComputedStyle(stage).top)||0,range=track.offsetHeight-stage.offsetHeight;
+      if(window.matchMedia('(max-width:720px)').matches){
+        // The film stays in normal mobile flow instead of reserving an empty scroll track.
+        const start=innerHeight*.65,end=Math.max(76,innerHeight*.12);
+        if(bounds.top<=start&&bounds.bottom>end){const p=Math.max(0,Math.min(.999,(start-bounds.top)/(start-end)));show(Math.floor(p*chapters.length));}
+        return;
+      }
       if(range>0&&bounds.top<=sticky&&bounds.bottom>0){const p=Math.max(0,Math.min(.999,(sticky-bounds.top)/range));show(Math.floor(p*chapters.length));stage.style.setProperty('--film-drift',((p*chapters.length)%1*6)+'%');}
     }
     const scroll=()=>{if(!raf)raf=requestAnimationFrame(update);};
