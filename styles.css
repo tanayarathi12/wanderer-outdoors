@@ -1650,3 +1650,60 @@ body { overflow-x:hidden; }
 }
 
 
+
+/* Wanderer experience: restrained cinematic motion, depth and accessible fallback. */
+.wo-intro{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,#214f37,#101e16 75%);pointer-events:none;animation:wo-intro-out .35s .8s both}
+.wo-intro-inner{display:grid;justify-items:center;gap:18px;color:#f5f0e5;transform-style:preserve-3d;text-align:center}
+.wo-intro img{width:clamp(110px,18vw,176px);height:auto;max-height:176px;object-fit:contain;filter:drop-shadow(0 16px 24px #0006);animation:wo-logo-in .65s cubic-bezier(.16,1,.3,1) both}
+.wo-intro span{font-size:.78rem;letter-spacing:.25em;text-transform:uppercase;animation:wo-text-in .5s .12s both}
+@keyframes wo-logo-in{from{opacity:0;transform:perspective(700px) rotateX(16deg) scale(.86)}to{opacity:1;transform:perspective(700px) rotateX(0) scale(1)}}
+@keyframes wo-intro-out{from{opacity:1;visibility:visible}to{opacity:0;visibility:hidden}}
+@keyframes wo-text-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+@keyframes wo-section-in{from{opacity:.12;transform:translate3d(var(--wo-x,0px),24px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+.wo-enter{animation:wo-section-in .68s cubic-bezier(.16,1,.3,1) var(--wo-delay,0ms) both}
+.wo-enter:focus-within{animation:none}
+.hero{min-height:clamp(530px,82vh,780px);isolation:isolate}
+.hero::before{transform:scale(1.04);transition:transform 1.1s cubic-bezier(.16,1,.3,1)}
+.hero-overlay{background:linear-gradient(90deg,rgba(8,20,14,.98),rgba(8,20,14,.50) 68%,rgba(8,20,14,.62))}
+.hero-inner{width:100%;max-width:var(--wrap);margin-inline:auto;padding-block:clamp(72px,11vh,140px)}
+.hero h1{max-width:15ch;letter-spacing:-.045em;font-size:clamp(32px,calc(var(--heading-size) * 1.45),76px)}
+.hero p{max-width:54ch}
+.hero-actions{margin-top:25px}
+.hero .hero-inner > *{animation:wo-text-in .75s cubic-bezier(.16,1,.3,1) both}
+.hero .hero-inner > :nth-child(2){animation-delay:90ms}
+.hero .hero-inner > :nth-child(3){animation-delay:180ms}
+.topbar{box-shadow:0 5px 24px #1b352b0a}
+.trip-card,.blog-card,.review-card,.trip-block,.booking-card{border-radius:18px}
+.trip-card{box-shadow:0 12px 28px rgba(18,44,30,.09);transition:transform .28s cubic-bezier(.16,1,.3,1),box-shadow .28s;isolation:isolate}
+.trip-card-media::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0b1d141a,transparent 45%,#0b1d1433);pointer-events:none}
+.trip-card-media .trip-badge{z-index:1}
+.trip-card-body{padding:20px}
+.trip-card-price strong{font-variant-numeric:tabular-nums}
+.cat-pill-row .btn-ghost{background:var(--bg);border:1px solid var(--line);box-shadow:0 3px 10px #11332209}
+.btn-primary,.book-now,.cta,.btn-ghost,.submit-btn{transition:background .2s,box-shadow .2s,transform .2s}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #cd8744;outline-offset:3px}
+.wo-booking-summary{grid-column:1/-1;border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--bg-soft);display:grid;gap:5px}
+.wo-booking-summary strong{font-size:1.05rem;color:var(--forest)}
+.wo-booking-summary p{margin:0;font-size:.9rem;color:var(--muted)}
+.wo-booking-alert{grid-column:1/-1;color:#991b1b;font-weight:600;margin:0}
+.wo-booking-alert:empty{display:none}
+@media (hover:hover) and (pointer:fine){
+  .trip-card:hover{transform:perspective(1000px) translateY(-7px) rotateX(1.5deg);box-shadow:0 24px 48px rgba(18,44,30,.16)}
+  .btn-primary:hover,.book-now:hover,.cta:hover,.submit-btn:hover{transform:translateY(-2px)}
+  .hero:hover::before{transform:scale(1.07)}
+}
+@media(max-width:720px){
+  .hero{min-height:clamp(430px,70svh,620px)}
+  .hero-inner{padding:52px 20px}
+  .hero h1{font-size:clamp(30px,calc(var(--heading-size) * 1.25),56px)}
+  .hero p{font-size:1rem}
+  .wo-enter{--wo-x:0px!important;animation-duration:.5s}
+  .trip-card-body{padding:16px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .wo-intro{display:none}
+  .wo-enter,.hero .hero-inner > *{animation:none!important}
+  .hero::before,.trip-card,.btn-primary,.btn-ghost,.book-now,.cta,.submit-btn{transition:none!important;transform:none!important}
+}
+.wo-intro-playing .hero .hero-inner > *{animation-play-state:paused}
