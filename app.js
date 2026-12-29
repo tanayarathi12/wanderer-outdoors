@@ -117,6 +117,7 @@
 
   async function fetchContent(){
     try{
+      if(window.Backend && Backend.previewOnly){const draft=localStorage.getItem("wo.preview.content.v2");if(draft)return JSON.parse(draft);}
       if(!window.Backend || !Backend.configured()) return null;
       return await Backend.loadContent();
     }catch(e){
@@ -425,13 +426,14 @@
         const el = entry.target;
         revealObserver.unobserve(el);
         // Animate only once, and do not leave a transform on sticky/hoverable elements.
-        el.classList.add('wo-enter');
+        el.classList.remove('wo-wait'); el.classList.add('wo-enter');
         el.addEventListener('animationend', () => el.classList.remove('wo-enter'), {once:true});
       });
-    }, {threshold:0.06,rootMargin:'0px 0px -18px 0px'});
+    }, {threshold:0.08,rootMargin:'0px 0px -45px 0px'});
     elements.forEach((el,i) => {
-      el.style.setProperty('--wo-delay', (Math.min(i % 3,2)*65)+'ms');
-      el.style.setProperty('--wo-x', el.classList.contains('trip-block') ? '-12px' : '0px');
+      el.style.setProperty('--wo-delay', (Math.min(i % 3,2)*125)+'ms');
+      el.style.setProperty('--wo-x', (i%2 ? '46px' : '-46px'));
+      if(el.getBoundingClientRect().top > innerHeight * .82) el.classList.add('wo-wait');
       revealObserver.observe(el);
     });
   }
@@ -517,6 +519,58 @@
   // --------------------------------------------------------------
   // 1. Home View
   // --------------------------------------------------------------
+  function renderTripDocuments(item,parent){
+    const docs=(item.documents||[]).filter(d=>d && (d.type==='text'?d.text.trim():/^https:\/\//i.test(d.url) || (Backend.previewOnly && /^data:(application\/pdf|image\/(?:jpeg|png|webp|gif|avif));base64,/i.test(d.url))));
+    if(!docs.length)return;
+    const section=document.createElement('section');section.className='trip-block wo-documents';
+    const title=document.createElement('h3');title.textContent='Trip details & brochures';section.appendChild(title);
+    docs.forEach((d,i)=>{
+      const article=document.createElement('article');article.className='wo-doc';
+      const heading=document.createElement('h4');heading.textContent=d.title||('Trip information '+(i+1));article.appendChild(heading);
+      if(d.type==='text'){const p=document.createElement('p');p.className='wo-long-text';p.textContent=d.text;article.appendChild(p);}
+      else if(d.type==='image'){
+        const img=document.createElement('img');img.src=d.url;img.alt=heading.textContent;img.loading='lazy';article.appendChild(img);
+        const btn=document.createElement('button');btn.className='btn-ghost mini';btn.textContent='View full poster';btn.onclick=()=>openLightbox(d.url,[d.url]);article.appendChild(btn);
+      }else{
+        const link=document.createElement('a');link.className='btn-ghost';link.textContent='Open PDF brochure ↗';link.target='_blank';link.rel='noopener noreferrer';
+        if(d.url.startsWith('data:')){link.href='#';link.onclick=(e)=>{e.preventDefault();const bytes=Uint8Array.from(atob(d.url.split(',')[1]),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),120000);};}
+        else link.href=d.url;
+        article.appendChild(link);
+      }
+      section.appendChild(article);
+    });parent.appendChild(section);
+  }
+
+  // True projected 3D terrain mesh, drawn only on interaction (no large 3D dependency).
+  function buildTerrainExplorer(){
+    const section=document.createElement('section');section.className='wo-terrain wrap';
+    section.innerHTML='<div class="wo-terrain-copy"><span class="kicker">Find your kind of adventure</span><h2>Adventure from a new angle.</h2><p>Rotate the mountain landscape, then choose where your next journey begins.</p><div class="wo-terrain-links"></div></div><div class="wo-terrain-stage"><canvas aria-label="Interactive illustrative 3D mountain landscape" role="img"></canvas><div class="wo-terrain-controls"><button type="button" aria-label="Rotate landscape left">↶</button><span>Drag to rotate</span><button type="button" aria-label="Rotate landscape right">↷</button></div><small>Illustrative terrain · not a route map</small></div>';
+    const links=section.querySelector('.wo-terrain-links');
+    [['Treks','treks'],['Camps','summer-camps'],['Tours','tours'],['Outings','outings']].forEach(([label,path])=>{const a=document.createElement('a');a.href='#/'+path;a.className='btn-ghost';a.textContent=label+' ↗';a.onclick=e=>{e.preventDefault();navigate(path);};links.appendChild(a);});
+    const canvas=section.querySelector('canvas'),ctx=canvas.getContext('2d');if(!ctx)return section;
+    const N=24,points=[];for(let j=0;j<=N;j++){for(let i=0;i<=N;i++){const x=(i/N-.5)*2,z=(j/N-.5)*2;
+      const peak=(cx,cz,s,h)=>h*Math.exp(-((x-cx)**2+(z-cz)**2)/s);
+      const y=.03+peak(-.38,-.21,.15,.90)+peak(.40,.08,.13,.73)+peak(.13,-.60,.08,.50)+.07*Math.sin(x*18+z*8)*Math.cos(z*13);
+      points.push({x,y,z});}}
+    let angle=-.62,drag=null,scheduled=false;
+    function draw(){scheduled=false;const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+      const scale=Math.min(w*.33,h*.49),cs=Math.cos(angle),sn=Math.sin(angle);
+      const project=p=>{const x=p.x*cs-p.z*sn,z=p.x*sn+p.z*cs;return {x:w/2+x*scale,y:h*.64+z*scale*.45-p.y*scale*.95,z:z+p.y*.03};};
+      const mesh=points.map(project),faces=[];
+      for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+1,c=a+N+1,d=c+1;[[a,b,c],[b,d,c]].forEach(ids=>{const height=ids.reduce((sum,k)=>sum+points[k].y,0)/3;const shade=(points[ids[1]].y-points[ids[0]].y)*55;faces.push({ids,depth:ids.reduce((sum,k)=>sum+mesh[k].z,0)/3,fill:height>.56?'hsl(43 22% '+Math.min(87,65+height*14+shade)+'%)':'hsl('+Math.round(150-height*32)+' 28% '+Math.max(22,Math.min(62,31+height*36+shade))+'%)'});});}
+      ctx.fillStyle='#0c2018';ctx.beginPath();ctx.ellipse(w/2,h*.79,w*.35,h*.12,0,0,Math.PI*2);ctx.fill();
+      faces.sort((a,b)=>a.depth-b.depth).forEach(f=>{ctx.beginPath();f.ids.forEach((k,i)=>{const p=mesh[k];i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);});ctx.closePath();ctx.fillStyle=f.fill;ctx.fill();ctx.strokeStyle='rgba(230,240,225,.12)';ctx.lineWidth=.6;ctx.stroke();});
+      const trail=[];for(let i=0;i<=N;i++){const j=Math.floor(N*.68+Math.sin(i*.34)*3);const p=mesh[j*(N+1)+i];trail.push(p);}ctx.beginPath();trail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y-2):ctx.moveTo(p.x,p.y-2));ctx.strokeStyle='#f5ba70';ctx.lineWidth=2.5;ctx.setLineDash([4,5]);ctx.stroke();ctx.setLineDash([]);
+    }
+    function requestDraw(){if(!scheduled){scheduled=true;requestAnimationFrame(draw);}}
+    canvas.addEventListener('pointerdown',e=>{drag=e.clientX;canvas.setPointerCapture(e.pointerId);});
+    canvas.addEventListener('pointermove',e=>{if(drag===null)return;angle+=(e.clientX-drag)*.013;drag=e.clientX;requestDraw();});
+    ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>canvas.addEventListener(ev,()=>{drag=null;}));
+    const buttons=section.querySelectorAll('.wo-terrain-controls button');buttons[0].onclick=()=>{angle-=Math.PI/8;requestDraw();};buttons[1].onclick=()=>{angle+=Math.PI/8;requestDraw();};
+    requestAnimationFrame(draw);if(window.ResizeObserver){const ro=new ResizeObserver(requestDraw);ro.observe(canvas);}
+    return section;
+  }
+
   function buildHomeView(){
     const home = document.createElement('div');
     home.className = 'view-home';
@@ -545,6 +599,7 @@
     const heroCtaEl = heroSec.querySelector("#heroCta");
     if(heroCtaEl) heroCtaEl.addEventListener("click", function(e){ e.preventDefault(); openConfiguredDestination(state.hero.ctaHref || "#/treks"); });
     home.appendChild(heroSec);
+    home.appendChild(buildTerrainExplorer());
 
     // Quick Category Discovery Pills
     const disc = document.createElement('div');
@@ -640,8 +695,8 @@
     const view = document.createElement('div');
     view.className = 'view-category wrap';
 
-    // Tours category is ALWAYS a custom-trip enquiry pathway, never fixed tour cards
-    if(secKey === 'tours' || (sec && (sec.key === 'tours' || sec.id === 'tours' || /\btour(s)?\b|circuit tour|curated circuit/.test([sec.key, sec.id, sec.title, sec.kicker, sec.bookType].filter(Boolean).join(' ').toLowerCase())))) {
+    // Keep custom-trip enquiry and show fixed packages when the editor adds them.
+    if(!sec && (secKey === 'tours' || (sec && (sec.key === 'tours' || sec.id === 'tours' || /\btour(s)?\b|circuit tour|curated circuit/.test([sec.key, sec.id, sec.title, sec.kicker, sec.bookType].filter(Boolean).join(' ').toLowerCase()))))) {
       view.appendChild(buildBreadcrumbsEl([
         { title: 'Home', path: '' },
         { title: (sec && (sec.title || sec.kicker)) || 'Curated Circuit Tours' }
@@ -704,7 +759,7 @@
       custom.innerHTML = `<div class="custom-trip-card" style="background:${escapeHtml(customCfg.background || '#1F4D36')};color:${escapeHtml(customCfg.text || '#ffffff')}"><span class="kicker">${escapeHtml(customCfg.kicker || 'Your journey, your way')}</span><h2>${escapeHtml(customCfg.title || 'Plan Your Trip With Us')}</h2><p>${escapeHtml(customCfg.description || 'Tell us where you want to go, when you want to travel, and what kind of experience you have in mind. We’ll help curate a trip around you.')}</p><a class="btn-primary" href="#/contact" id="customTripContactBtn" style="background:${escapeHtml(customCfg.buttonBackground || '#D9582B')};color:${escapeHtml(customCfg.buttonText || '#ffffff')}">${escapeHtml(customCfg.buttonTextLabel || 'Plan My Trip')}</a></div>`;
       custom.querySelector('#customTripContactBtn').addEventListener('click', function(e){ e.preventDefault(); const d=(customCfg.buttonUrl||'#/contact'); openConfiguredDestination(d); });
       view.appendChild(custom);
-      return view;
+      if(!(sec.items||[]).length)return view;
     }
 
     // Subsections Filter Tabs (Interactive & Editable)
@@ -832,7 +887,8 @@
     const detailRoute = (sec.key || 'treks') + '/' + slug;
 
     card.innerHTML = `
-      <div class="trip-card-media ${item.imageFit === 'contain' ? 'fit-contain' : ''}" style="background-image:url('${escapeHtml(coverUrl)}');">
+      <div class="trip-card-media ${item.imageFit !== 'cover' ? 'fit-contain' : ''}">
+        ${coverUrl ? `<img class="wo-cover-photo" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(item.name)}" loading="lazy">` : ''}
         ${badgeText ? `<span class="trip-badge">${escapeHtml(badgeText)}</span>` : ''}
       </div>
       <div class="trip-card-body">
@@ -858,7 +914,7 @@
             <small>per person</small>
           </div>
           <div class="trip-card-actions">
-            <button class="btn-ghost mini" data-action="view-trip">Details</button>
+            <button class="btn-ghost mini" data-action="view-trip">${(item.documents||[]).length?'Trip details & brochures':'Details'}</button>
             <button class="book-now mini" data-action="book-card-item">Book Now</button>
           </div>
         </div>
@@ -933,7 +989,7 @@
       hero.title = 'Click to view full photo';
       hero.addEventListener('click', (e) => {
         if(e.target.closest('button') || e.target.closest('a')) return;
-        if(typeof openLightbox === 'function') openLightbox(coverUrl);
+        if(typeof openLightbox === 'function') openLightbox(coverUrl,[coverUrl]);
       });
     }
     hero.innerHTML = `
@@ -950,8 +1006,10 @@
         </div>
       </div>
     `;
+    if(coverUrl && item.imageFit !== 'cover'){hero.style.backgroundImage='none';const photo=document.createElement('img');photo.className='wo-trip-full-photo';photo.src=coverUrl;photo.alt=item.name;hero.prepend(photo);}
     view.appendChild(hero);
 
+    hero.classList.add('wo-trip-title');
     // Main 2-column layout (Left: content blocks, Right: sticky booking card)
     const grid = document.createElement('div');
     grid.className = 'trip-main-grid';
@@ -987,10 +1045,12 @@
       descBlock.className = 'trip-block';
       descBlock.innerHTML = `
         <h3>🏔 Overview</h3>
-        <p>${escapeHtml(item.desc)}</p>
+        <p class="wo-long-text">${escapeHtml(item.desc)}</p>
       `;
       leftCol.appendChild(descBlock);
     }
+
+    renderTripDocuments(item,leftCol);
 
     // Upcoming Batches & Schedule Block
     const batches = getEffectiveBatches(item);
@@ -1048,7 +1108,7 @@
             <div class="itinerary-item">
               <span class="day-tag">${escapeHtml(d.day || 'Day')}</span>
               <h4>${escapeHtml(d.title || '')}</h4>
-              <p>${escapeHtml(d.desc || '')}</p>
+              <p class="wo-long-text">${escapeHtml(d.desc || '')}</p>
             </div>
           `).join('')}
         </div>
@@ -3002,6 +3062,7 @@
   // --------------------------------------------------------------
   function applyHeroBg(heroEl){
     const bgUrl = state.hero.bg || "https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99?w=1800&q=70";
+    document.documentElement.style.setProperty('--hero-fit', state.hero.imageFit === 'cover' ? 'cover' : 'contain');
     document.documentElement.style.setProperty('--hero-bg-image', `url("${bgUrl}")`);
     if(!heroEl) heroEl = $('.hero');
     if(heroEl){
@@ -3027,7 +3088,8 @@
     if(t.pageBgImage){
       document.body.style.backgroundImage = `url("${t.pageBgImage}")`;
       document.body.style.backgroundAttachment = 'fixed';
-      document.body.style.backgroundSize = 'cover';
+      document.body.style.backgroundSize = 'contain';
+      document.body.style.backgroundPosition='center';document.body.style.backgroundRepeat='no-repeat';
     } else {
       document.body.style.backgroundImage = '';
     }
