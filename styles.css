@@ -1946,87 +1946,70 @@ body{overflow-x:clip}
   .wo-film-track{height:auto}
 }
 
-/* Final mobile layout: no fixed minimum card widths, clipped titles or cropped posters. */
+/* Mobile-only sizing corrections: preserve the desktop visual design. */
 .trip-hero:not(.fit-contain)>.wo-trip-full-photo{display:none}
 @media(max-width:720px){
   :root{--mobile-gutter:clamp(12px,4vw,20px)}
-  .wrap,.view-category.wrap,.trip-detail-wrap.wrap{width:100%;max-width:100%;min-width:0;margin-inline:auto;padding-left:var(--mobile-gutter)!important;padding-right:var(--mobile-gutter)!important}
+  .wrap,.view-category.wrap,.trip-detail-wrap.wrap{width:100%;max-width:100%;min-width:0;margin-inline:auto;padding-inline:var(--mobile-gutter)!important}
   #appMain,.spa-view,.view-home,.view-category,.view-blog,.view-reviews,.view-contact,.view-faq{width:100%;max-width:100%;min-width:0}
-  #appMain h1,#appMain h2,#appMain h3,#appMain h4,#appMain p,#appMain a,#appMain button,#appMain label,#appMain strong,#appMain span{overflow-wrap:anywhere;min-width:0}
+  #appMain h1,#appMain h2,#appMain h3,#appMain h4,#appMain p,#appMain a,#appMain button,#appMain label,#appMain strong{overflow-wrap:anywhere;min-width:0}
   .nav{gap:8px}
   .brand img{flex:none;max-width:42px;height:auto;max-height:42px}
-  .brand-text strong,.brand-text small{white-space:normal}
-  .primary-nav{max-height:calc(100dvh - 76px);overflow-y:auto}
-  .hero{min-height:0;display:flex;flex-direction:column;align-items:stretch;background:#143527}
-  .hero::before{position:relative;inset:auto;flex:none;display:block;width:100%;height:auto;aspect-ratio:16/9;background-position:center!important;background-size:contain!important;opacity:1}
-  .hero-overlay{display:none}
-  .hero .hero-inner{width:100%;padding-top:24px;padding-bottom:32px;max-width:none}
-  .hero h1{font-size:clamp(28px,8.5vw,42px);max-width:100%;line-height:1.12;overflow-wrap:anywhere}
-  .hero p{line-height:1.5;margin:0}
-  .hero-actions{gap:10px;margin-top:18px}
+  .primary-nav.open{max-height:calc(100dvh - 76px);overflow-y:auto}
+  /* Hero: retain the original photo behind the text, without letterboxing. */
+  .hero::before{background-size:cover!important}
+  .hero h1{font-size:clamp(28px,8.5vw,42px);max-width:100%;line-height:1.12}
   .hero-actions a{max-width:100%;white-space:normal;min-height:44px}
-  .hero-actions .wa-hero{font-size:14px;justify-content:center;padding:10px 14px}
   .hero-actions svg{flex:none}
-  .wo-film-track{height:165vh;padding-inline:var(--mobile-gutter)}
-  .wo-film-stage{width:100%;min-width:0;max-width:100%}
-  .wo-film-copy,.wo-film-top,.wo-film-bottom{min-width:0;max-width:100%}
-  .wo-film-copy h3,.wo-film-copy p{white-space:pre-line;overflow-wrap:anywhere}
-  .wo-film-controls{gap:6px;flex-wrap:wrap}
-  .wo-film-controls button{padding:8px 12px;min-width:40px}
-  .wo-film-intro{margin-bottom:16px}
-  .wo-film{padding-top:32px;padding-bottom:16px}
-  .cat-pill-row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important;overflow:visible!important}
-  .cat-pill-row a{justify-content:center;text-align:center;white-space:normal;min-width:0;min-height:44px;line-height:1.25;padding:10px 8px;font-size:13px}
-  .category-header{padding:28px 14px 22px;margin-bottom:20px}
-  .category-subsections-bar{display:flex;flex-wrap:wrap;overflow:visible!important;gap:7px}
-  .subsec-tab-btn{white-space:normal!important;min-width:0;max-width:100%;flex:0 1 auto;font-size:12px;padding:8px 10px}
-  .filter-bar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:15px 0 22px}
+  .hero-actions .wa-hero{font-size:14px}
+  .cat-pill-row{flex-wrap:wrap;overflow:visible}
+  .cat-pill-row a{white-space:normal;min-width:0}
+  .category-subsections-bar{flex-wrap:wrap;overflow:visible;gap:7px}
+  .subsec-tab-btn{white-space:normal;min-width:0;max-width:100%}
   .filter-search{min-width:0!important;width:100%;font-size:16px}
-  .trips-grid,.blog-grid,.review-grid,.trip-main-grid,.contact-grid,.form-grid,.success-summary{grid-template-columns:minmax(0,1fr)!important;min-width:0;max-width:100%;width:100%;gap:16px;margin-inline:auto}
-  .trips-grid,.blog-grid{margin-bottom:30px}
+  .trips-grid,.blog-grid,.review-grid,.trip-main-grid,.contact-grid,.form-grid,.success-summary{grid-template-columns:minmax(0,1fr)!important;min-width:0;max-width:100%;width:100%;margin-inline:auto}
   .trip-card,.blog-card,.review-card,.trip-block,.trip-book-card,.booking-card,.success-card,.blog-article,.custom-trip-card{min-width:0;width:100%;max-width:100%;margin-inline:auto}
   .trip-card{justify-self:center}
-  .trip-card-media{height:auto;min-height:100px;max-width:100%;aspect-ratio:auto;background:#182b23;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0}
-  .trip-card-media .wo-cover-photo,.trip-card-media.fit-fill .wo-cover-photo,.trip-card-media.fit-contain .wo-cover-photo{position:relative;inset:auto;display:block;width:100%;height:auto;max-height:340px;object-fit:contain!important;object-position:center!important}
-  .trip-card-media .trip-badge{position:relative;inset:auto;align-self:flex-start;margin:7px 10px;max-width:calc(100% - 20px);white-space:normal;border-radius:6px}
-  .trip-card-body,.blog-card-body,.review-card{padding:15px;min-width:0}
+  /* Use the photo's native proportions, with no green padding or forced height. */
+  .trip-card-media:has(.wo-cover-photo){height:auto;min-height:0;aspect-ratio:auto;display:block;background:transparent}
+  .trip-card-media .wo-cover-photo,.trip-card-media.fit-fill .wo-cover-photo,.trip-card-media.fit-contain .wo-cover-photo{position:relative;inset:auto;display:block;width:100%;height:auto;max-height:none;object-fit:contain}
   .trip-card-meta,.trip-card-footer,.trip-pills-bar{flex-wrap:wrap;gap:8px;min-width:0}
   .trip-card-meta>*{max-width:100%;white-space:normal}
   .trip-card-desc{display:block;overflow:visible;-webkit-line-clamp:unset}
-  .trip-card-footer{display:grid;grid-template-columns:minmax(0,1fr)}
   .trip-card-actions{width:100%;display:flex;gap:8px;flex-wrap:wrap}
-  .trip-card-actions>*{flex:1 1 110px;justify-content:center;text-align:center;white-space:normal;line-height:1.3;min-height:44px;padding:10px 12px}
-  .trip-hero.wo-has-photo{padding:0;display:flex;flex-direction:column;align-items:stretch;min-height:0;background-image:none!important;background:#14271c}
-  .trip-hero.wo-has-photo>.wo-trip-full-photo{display:block;width:100%;height:auto;max-height:420px;object-fit:contain;object-position:center}
-  .trip-hero.wo-has-photo .trip-hero-overlay{display:none}
-  .trip-hero .trip-hero-content{padding:18px 16px;min-width:0;max-width:100%}
+  .trip-card-actions>*{flex:1 1 100px;justify-content:center;text-align:center;white-space:normal;line-height:1.3;min-height:44px}
+  .trip-hero.fit-contain>.wo-trip-full-photo{height:auto;max-height:none;object-fit:contain}
   .trip-hero-content h1{font-size:clamp(25px,7vw,36px)}
   .trip-pills-bar span{white-space:normal;max-width:100%}
   .trip-main-grid>*{min-width:0;max-width:100%}
-  .trip-block,.trip-book-card,.blog-article,.booking-card{padding:16px}
   .trip-book-card .price-row,.google-reviews-banner,.google-reviews-badge,.blog-meta{flex-wrap:wrap;min-width:0;gap:8px}
-  .wo-highlights{padding:36px 0}
-  .wo-arc{height:auto;min-height:0;overflow:visible;perspective:none}
-  .wo-arc .wo-highlight-card{display:none}
-  .wo-arc .wo-highlight-card.is-active{display:flex;position:relative;inset:auto;width:min(100%,340px);height:auto;min-height:0;margin:0 auto;transform:none;opacity:1;visibility:visible;box-shadow:0 12px 24px #0004}
-  .wo-highlight-card>img,.wo-highlight-card>.wo-highlights-art{position:relative;inset:auto;width:100%;height:clamp(210px,62vw,300px);object-fit:contain;background-color:#172d21;flex:none}
-  .wo-highlight-caption{min-height:0;flex:1;justify-content:center;background:#14271c;padding:14px;overflow-wrap:anywhere}
-  .wo-highlight-caption strong{font-size:17px}
-  .wo-all-highlights:not([hidden]){grid-template-columns:minmax(0,1fr);max-width:340px;margin-inline:auto;gap:12px}
-  .wo-all-highlights .wo-highlight-card{min-height:0}
-  .wo-arc-controls{gap:7px}
-  .wo-arc-controls button{font-size:13px;padding:8px 12px}
+  /* Cinematic story: full 16:9 picture with caption over the picture, controls below. */
+  .wo-film-track{height:165vh;padding-inline:var(--mobile-gutter)}
+  .wo-film-stage{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;aspect-ratio:auto;min-width:0;max-width:100%;background:transparent;border-radius:0;box-shadow:none;overflow:visible}
+  .wo-film-visual{grid-area:1/1;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}
+  .wo-film-shade{display:block;position:relative;grid-area:1/1;inset:auto;background:linear-gradient(90deg,#06110dbb,#06110d30),linear-gradient(0deg,#06110dbb,transparent 55%);z-index:1}
+  .wo-film-top{grid-area:1/1;position:relative;align-self:start;z-index:2;padding:8px 10px;font-size:8px;letter-spacing:.08em}
+  .wo-film-copy{grid-area:1/1;position:relative;align-self:end;z-index:2;inset:auto;padding:6px 12px 10px;min-height:0;max-width:100%;text-shadow:0 1px 6px #000}
+  .wo-film-copy h3{font-size:clamp(21px,5.7vw,32px);line-height:1.08;margin:0 0 5px}
+  .wo-film-copy p{font-size:clamp(12px,3.3vw,16px);line-height:1.3;margin:0 0 5px}
+  .wo-film-cta{min-height:28px;padding:5px 10px;font-size:12px}
+  .wo-film-bottom{grid-area:2/1;position:relative;inset:auto;gap:4px;padding:8px 0 4px}
+  .wo-film-dots button:after{background:#aeb9b0}
+  .wo-film-dots button[aria-pressed=true]:after{background:var(--ember)}
+  .wo-film-controls{flex-wrap:wrap;gap:6px}
+  .wo-film-controls button{min-height:40px;padding:8px 12px}
+  .wo-film-progress{display:none}
+  /* Preserve the existing curved, moving highlight carousel and original photo captions. */
+  .wo-arc .wo-highlight-card{width:64%;border:0;transform:translateX(calc(-50% + var(--arc-i)*66%)) translateY(calc(var(--arc-dist)*22px)) rotateZ(calc(var(--arc-i)*5deg)) scale(calc(1 - var(--arc-dist)*.12))}
+  .wo-arc .wo-highlight-card.is-active{border:0}
+  .wo-highlight-caption{min-width:0;overflow-wrap:anywhere}
+  .wo-all-highlights:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
   .wo-wait,.wo-enter{--wo-x:0px!important}
   .wo-wait{transform:translateY(12px)}
   .trip-card:hover,.blog-card:hover,.wa-float:hover{transform:none}
-  .wa-float{width:44px;height:44px;left:auto;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:45}
-  .wa-float svg{width:25px;height:25px}
-  .footer{padding-bottom:70px}
 }
 @media(max-width:360px){
   .hero h1{font-size:28px}
-  .trip-card-actions>*{flex:1 1 100%}
-  .wo-film-copy h3{font-size:25px}
-  .wo-film-top{font-size:9px}
+  .wo-all-highlights:not([hidden]){grid-template-columns:minmax(0,1fr)}
 }
 @media(max-height:600px) and (max-width:720px){.wo-film-track{height:auto}}
