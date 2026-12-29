@@ -239,7 +239,8 @@
       { id: "original", label: "Full Original (No Crop)" },
       { id: "16:9", label: "16:9 Landscape" },
       { id: "4:3", label: "4:3 Standard" },
-      { id: "1:1", label: "1:1 Square" }
+      { id: "1:1", label: "1:1 Square" },
+      { id: "3:4", label: "3:4 Portrait" }
     ];
 
     var btnContainer = el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "12px" } });
@@ -321,6 +322,7 @@
       var targetRatio = 16 / 9;
       if (currentRatio === "4:3") targetRatio = 4 / 3;
       if (currentRatio === "1:1") targetRatio = 1.0;
+      if (currentRatio === "3:4") targetRatio = 3/4;
 
       var boxW = cw - 60;
       var boxH = boxW / targetRatio;
@@ -334,6 +336,8 @@
       var baseScale = Math.max(boxW / img.width, boxH / img.height) * zoom;
       var dw = img.width * baseScale;
       var dh = img.height * baseScale;
+      panX=Math.max(-(dw-boxW)/2,Math.min((dw-boxW)/2,panX));
+      panY=Math.max(-(dh-boxH)/2,Math.min((dh-boxH)/2,panY));
       var dx = boxX + (boxW - dw) / 2 + panX;
       var dy = boxY + (boxH - dh) / 2 + panY;
 
@@ -363,28 +367,13 @@
       ctx.stroke();
     }
 
-    canvas.addEventListener("mousedown", function(e) {
-      if (currentRatio === "original") return;
-      isDragging = true;
-      startX = e.clientX - panX;
-      startY = e.clientY - panY;
-      canvas.style.cursor = "grabbing";
-    });
-    window.addEventListener("mousemove", function(e) {
-      if (!isDragging) return;
-      panX = e.clientX - startX;
-      panY = e.clientY - startY;
-      redraw();
-    });
-    window.addEventListener("mouseup", function() {
-      if (isDragging) {
-        isDragging = false;
-        canvas.style.cursor = "grab";
-      }
-    });
+    canvas.style.touchAction="none";
+    canvas.addEventListener("pointerdown",function(e){if(currentRatio==="original")return;isDragging=true;startX=e.clientX;startY=e.clientY;canvas.setPointerCapture(e.pointerId);canvas.style.cursor="grabbing";});
+    canvas.addEventListener("pointermove",function(e){if(!isDragging)return;var r=canvas.getBoundingClientRect();panX+=(e.clientX-startX)*canvas.width/r.width;panY+=(e.clientY-startY)*canvas.height/r.height;startX=e.clientX;startY=e.clientY;redraw();});
+    ["pointerup","pointercancel","lostpointercapture"].forEach(function(e){canvas.addEventListener(e,function(){isDragging=false;canvas.style.cursor="grab";});});
 
     var zoomSlider = el("input", {
-      type: "range", min: "0.8", max: "2.5", step: "0.05", value: "1.0",
+      type: "range", min: "1", max: "2.5", step: "0.05", value: "1.0",
       style: { flex: "1", accentColor: "#d9582b" },
       oninput: function(e) {
         zoom = parseFloat(e.target.value) || 1.0;
@@ -421,6 +410,7 @@
           var targetRatio = 16 / 9;
           if (currentRatio === "4:3") targetRatio = 4 / 3;
           if (currentRatio === "1:1") targetRatio = 1.0;
+      if (currentRatio === "3:4") targetRatio = 3/4;
 
           var cw = canvas.width;
           var ch = canvas.height;
@@ -444,8 +434,8 @@
           var sw = boxW / baseScale;
           var sh = boxH / baseScale;
 
-          var outW = Math.min(Math.max(1200, sw), 1920);
-          var outH = outW / targetRatio;
+          var outW = Math.round(Math.min(sw,1920));
+          var outH = Math.max(1,Math.round(outW / targetRatio));
           var outCanvas = document.createElement("canvas");
           outCanvas.width = outW;
           outCanvas.height = outH;
@@ -455,6 +445,7 @@
           outCanvas.toBlob(function(blob) {
             if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
             var safeName = (file.name || "image").replace(/\.[^/.]+$/, "") + "_crop.jpg";
+            if(!blob){toast("Could not prepare image.",false);return;}
             var croppedFile = new File([blob], safeName, { type: "image/jpeg" });
             onConfirm(croppedFile);
           }, "image/jpeg", 0.92);
@@ -479,7 +470,7 @@ function imageField(label, url, onChange) {
     var preview = el("img", { class: "thumb", src: url || "", style: { display: url ? "" : "none" } });
     var urlInput = el("input", { type: "text", placeholder: "Image URL (https://…)", value: url || "" });
     var fileInput = el("input", { type: "file", accept: "image/*", style: { display: "none" } });
-    var uploadBtn = el("button", { class: "btn btn-ghost mini", onclick: function () { fileInput.click(); } }, ["Upload"]);
+    var uploadBtn = el("button", { class: "btn btn-ghost mini", onclick: function () { fileInput.click(); } }, ["Upload / resize / crop"]);
     var removeBtn = el("button", { class: "btn btn-danger mini", onclick: function () {
       onChange(""); markDirty(); urlInput.value = ""; preview.src = ""; preview.style.display = "none";
     } }, ["Remove"]);
@@ -491,18 +482,18 @@ function imageField(label, url, onChange) {
       var f = fileInput.files && fileInput.files[0];
       if (!f) return;
       fileInput.value = "";
-      // Preserve original photo; cropping is never required.
-      (async function(processedFile) {
+      // Choose original or a manually selected crop before upload.
+      openCropModal(f,async function(processedFile) {
         uploadBtn.textContent = "Uploading…";
         var r = await uploadPublicAsset(processedFile, "image");
-        uploadBtn.textContent = "Upload";
+        uploadBtn.textContent = "Upload / resize / crop";
         if (r && r.ok) {
           onChange(r.url); markDirty(); urlInput.value = r.url; preview.src = r.url; preview.style.display = "";
           toast(Backend.previewOnly ? "Image added to local preview draft." : "Original image uploaded ✓");
         } else {
           toast("Upload failed — " + ((r && r.error) || "check storage bucket") + ". You can paste a URL.", false);
         }
-      })(f);
+      });
     });
     var ctrl = el("div", { class: "controls" }, [urlInput, el("div", { class: "inline" }, [uploadBtn, removeBtn, fileInput])]);
     return field(label, el("div", { class: "imgfield" }, [preview, ctrl]));
@@ -555,6 +546,9 @@ function imageField(label, url, onChange) {
 
   /* ---------------- save & sync ---------------- */
   async function save() {
+    if(!state)return;
+    var invalid=[].concat(state.sections||[],state.extraSections||[]).flatMap(function(sec){return sec.items||[];}).find(function(it){var p=it.payment||{};if(!p.pricingMode||p.pricingMode==="legacy")return false;return !window.WO_quotePayment(p,1,p.pricingMode==="advance"?"advance":"full").ok;});
+    if(invalid){toast("Check full and advance amounts for "+invalid.name+". Use numbers only; advance must be smaller than full price.",false);return;}
     if (window.Backend && Backend.previewOnly) {
       try { localStorage.setItem("wo.preview.content.v2",JSON.stringify(state)); cleanDirty(); toast("Preview draft saved in this browser only."); }
       catch(e){toast("Preview storage is full. Remove large test files or use document URLs.",false);}
@@ -628,15 +622,15 @@ function imageField(label, url, onChange) {
      Panel: Overview
      ============================================================ */
   function renderOverview(p) {
-    var conn = !contentLoaded ? "Live content could not be loaded. Publishing is disabled until the Control Room is reloaded successfully." : (localMode || !window.Backend.configured())
+    var conn = Backend.previewOnly ? "Preview only — drafts are saved in this browser. The live website is unchanged." : !contentLoaded ? "Live content could not be loaded. Publishing is disabled until the Control Room is reloaded successfully." : (localMode || !window.Backend.configured())
       ? "Not connected to Supabase — edits save to this browser only."
       : "Connected to Supabase — edits publish to live site wandereroutdoors.in.";
     p.appendChild(card("Welcome to the Control Room", [
       el("p", { class: "tip" }, [conn]),
       el("p", { class: "tip" }, ["Manage modular views, individual trek details, itinerary and gear lists, cover photos, blog articles, FAQs, Google reviews and bookings inbox."]),
       el("div", { class: "row", style: { marginTop: "14px" } }, [
-        el("a", { class: "btn btn-primary", href: "../", target: "_blank", rel: "noopener" }, ["↗ Open live site"]),
-        el("button", { class: "btn btn-ghost", onclick: function () { save(); } }, ["Save to site now"])
+        el("a", { class: "btn btn-primary", href: "../", target: "_blank", rel: "noopener" }, [Backend.previewOnly?"↗ Open preview site":"↗ Open live site"]),
+        el("button", { class: "btn btn-ghost", onclick: function () { save(); } }, [Backend.previewOnly?"Save preview draft":"Save to site now"])
       ])
     ]));
     p.appendChild(card("Booking operations", [el("p",{class:"tip"},["Review booking requests, verify manual payments against your bank records and check availability before confirming."]),el("div",{class:"row"},[el("button",{class:"btn btn-primary",onclick:function(){showPanel("bookings");}},["Open booking inbox"]),el("button",{class:"btn btn-ghost",onclick:function(){showPanel("enquiries");}},["Open enquiries"])])]));
@@ -853,7 +847,7 @@ function imageField(label, url, onChange) {
     ]));
 
     // Dedicated Hero Background controls with live preview, upload, and reset
-    var heroDefaultImg = "https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99?w=1800&q=70";
+    var heroDefaultImg = window.WO_HERO_PHOTO;
     p.appendChild(card("Hero Header & Background Image", [
       text("Headline", h.title, function (v) { h.title = v; }),
       text("Subtitle", h.subtitle, function (v) { h.subtitle = v; }, { textarea: true }),
@@ -861,11 +855,12 @@ function imageField(label, url, onChange) {
       text("Button link (e.g. /treks or https://…)", h.ctaHref, function (v) { h.ctaHref = v; }),
       el("div", { style: { marginTop: "12px", borderTop: "1px solid #25312a", paddingTop: "12px" } }, [
         el("strong", { style: { display: "block", marginBottom: "8px", color: "#6cc28f" } }, ["Hero Section Background Photo"]),
-        imageField("Hero Photo (Full original or URL)", h.bg, function (v) { h.bg = v; }),
-        selectField("Hero photo display",h.imageFit||"contain",[{value:"contain",label:"Full image — no cropping"},{value:"cover",label:"Fill screen — may crop"}],function(v){h.imageFit=v;}),
+        imageField("Hero Photo (original, crop, or URL)",window.WO_heroPhoto(h), function (v) { h.bg = v; h.photoCustomized=!!v; }),
+        selectField("Hero photo display",h.imageFit||"cover",[{value:"contain",label:"Full image — no cropping"},{value:"cover",label:"Fill screen — may crop"},{value:"fill",label:"Stretch to frame (may distort)"}],function(v){h.imageFit=v;}),
+        selectField("Hero photo focus",h.imagePosition||"center",["center","top","bottom","left","right"].map(function(v){return {value:v,label:v};}),function(v){h.imagePosition=v;}),
         el("div", { class: "inline", style: { marginTop: "8px" } }, [
           el("button", { class: "btn btn-ghost mini", onclick: function() {
-            h.bg = heroDefaultImg;
+            h.bg = heroDefaultImg; h.photoCustomized=false; h.imageFit="cover"; h.imagePosition="center";
             markDirty();
             showPanel("brand");
             toast("Reset hero background to default mountain panorama.");
@@ -1194,9 +1189,9 @@ function imageField(label, url, onChange) {
         itContent.appendChild(text("Pick-up / Meeting Point (e.g. Ex-Pune, Mumbai Airport, Base village)", item.pickup || "", function(v){ item.pickup = v; markDirty(); }, { placeholder: "e.g. Ex-Pune / Base village" }));
 
         // Image Display Fit
-        var fitVal = item.imageFit || 'contain';
-        var fitOpts = ['cover', 'contain'].map(function(f){
-          var o = el("option", { value: f }, [f === 'cover' ? 'Cover (fill frame, may crop)' : 'Contain (show full image)']);
+        var fitVal = item.imageFit || 'cover';
+        var fitOpts = ['cover', 'contain','fill'].map(function(f){
+          var o = el("option", { value: f }, [f === 'cover' ? 'Fill frame (preserve proportions; crop edges)' : f==='fill'?'Stretch to frame (may distort)':'Show full image (preserve proportions)']);
           if (fitVal === f) o.selected = true;
           return o;
         });
@@ -1206,7 +1201,7 @@ function imageField(label, url, onChange) {
         }, fitOpts);
         itContent.appendChild(el("div", { style: { margin: "10px 0" } }, [
           el("label", { style: { display: "block", fontSize: "12.5px", fontWeight: "600", marginBottom: "4px", color: "#6cc28f" } }, ["Cover Image Display Mode"]),
-          fitSelect
+          fitSelect, selectField("Photo focus / crop position",item.imagePosition||"center",["center","top","bottom","left","right"].map(function(v){return {value:v,label:v};}),function(v){item.imagePosition=v;})
         ]));
 
         // Upcoming Batches / Departure Dates
@@ -1273,6 +1268,12 @@ function imageField(label, url, onChange) {
           imageField("UPI QR Code Image (Upload QR or paste image URL)", pay.qrImage || "", function(v){ pay.qrImage = v; }),
           text("Payment Instructions for Customer", pay.instructions || "", function(v){ pay.instructions = v; }, { textarea: true, placeholder: "e.g. Scan QR code to transfer advance. Share UTR/Txn number below. Our team verifies on WhatsApp." })
         ]);
+        payConfigCard.appendChild(card("Full payment & advance (per participant)",[
+          el("p",{class:"tip"},["Choose which amounts customers may select. These are price quotes only until the Razorpay server integration is connected. Existing manual payment settings are unchanged if you select Legacy."]),
+          selectField("Payment choice",pay.pricingMode||"legacy",[{value:"legacy",label:"Legacy / manual amount"},{value:"full",label:"Full payment only"},{value:"advance",label:"Advance only"},{value:"both",label:"Full or advance (customer chooses)"}],function(v){pay.pricingMode=v;}),
+          text("Full price per participant (₹)",pay.fullPrice||"",function(v){pay.fullPrice=v;},{placeholder:"e.g. 12000"}),
+          text("Advance per participant (₹)",pay.advancePrice||"",function(v){pay.advancePrice=v;},{placeholder:"e.g. 3000"})
+        ]));
         itContent.appendChild(payConfigCard);
 
         // Section Visibility Toggles (MD Section 5 & 31)
@@ -1299,17 +1300,17 @@ function imageField(label, url, onChange) {
         itContent.appendChild(card("Day-by-day itinerary",[
           makeRepeater(item.itinerary,function(d,i,cb){return detailRow("Day "+(i+1),[
             text("Day / time",d.day,function(v){d.day=v;}),
-            text("Heading",d.title,function(v){d.title=v;}),
-            text("Full schedule",d.desc,function(v){d.desc=v;},{textarea:true})
+            text("Heading",d.title,function(v){d.title=v;item.visibility.itinerary=true;}),
+            text("Full schedule",d.desc,function(v){d.desc=v;item.visibility.itinerary=true;},{textarea:true})
           ],cb);},function(){return {day:"Day "+(item.itinerary.length+1),title:"",desc:""};})
         ]));
         item.gallery=item.gallery||[];
         itContent.appendChild(card("Trip photo gallery",[
-          makeRepeater(item.gallery,function(g,i,cb){return detailRow("Photo "+(i+1),[imageField("Full image",g.url,function(v){g.url=v;})],cb);},function(){return {url:"",path:""};})
+          makeRepeater(item.gallery,function(g,i,cb){return detailRow("Photo "+(i+1),[imageField("Full image",g.url,function(v){g.url=v;item.visibility.gallery=true;})],cb);},function(){return {url:"",path:""};})
         ]));
         item.faqs=item.faqs||[];
         itContent.appendChild(card("Trip-specific FAQs",[
-          makeRepeater(item.faqs,function(f,i,cb){return detailRow("Question "+(i+1),[text("Question",f.q,function(v){f.q=v;}),text("Answer",f.a,function(v){f.a=v;},{textarea:true})],cb);},function(){return {q:"",a:""};})
+          makeRepeater(item.faqs,function(f,i,cb){return detailRow("Question "+(i+1),[text("Question",f.q,function(v){f.q=v;item.visibility.faq=true;}),text("Answer",f.a,function(v){f.a=v;item.visibility.faq=true;},{textarea:true})],cb);},function(){return {q:"",a:""};})
         ]));
 
         // Highlights
