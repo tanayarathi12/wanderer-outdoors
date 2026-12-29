@@ -20,6 +20,7 @@
   var currentPanel = "overview";
   var authed = false;
   var localMode = false;
+  var contentLoaded = false;
 
   /* ---------------- tiny DOM helpers ---------------- */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -508,18 +509,21 @@ function imageField(label, url, onChange) {
 
   /* ---------------- save & sync ---------------- */
   async function save() {
+    if (window.Backend && Backend.previewOnly) {toast("Preview only — no changes saved to the live site.",false);return;}
     if (!state) return;
+    if (!contentLoaded) { toast("Publishing disabled: live content was not loaded. Reload the Control Room first.", false); return; }
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
     if (localMode || !window.Backend.configured()) {
       toast("Saved to local browser.");
       cleanDirty(); return;
     }
     var b = $("#saveBtn"); b.disabled = true; b.textContent = "Saving…";
-    var r = await window.Backend.saveContent(state);
-    b.disabled = false; cleanDirty();
-    if (r && r.ok) toast("Saved to site database ✓ — Live website updated.");
-    else if (r && r.auth) toast("Save refused: Not signed in as an authorized editor.", false);
-    else toast("Save failed: " + ((r && r.error) || "unknown error"), false);
+    var r;
+    try { r = await window.Backend.saveContent(state); } catch(e) { r={ok:false,error:"Connection failed"}; }
+    b.disabled = false;
+    if (r && r.ok) { cleanDirty(); toast("Saved to site database ✓ — Live website updated."); }
+    else if (r && r.auth) { markDirty(); toast("Save refused: Not signed in as an authorized editor.", false); }
+    else { markDirty(); toast("Save failed: " + ((r && r.error) || "unknown error"), false); }
   }
 
   /* ---------------- Navigation & Panels ---------------- */
@@ -574,7 +578,7 @@ function imageField(label, url, onChange) {
      Panel: Overview
      ============================================================ */
   function renderOverview(p) {
-    var conn = (localMode || !window.Backend.configured())
+    var conn = !contentLoaded ? "Live content could not be loaded. Publishing is disabled until the Control Room is reloaded successfully." : (localMode || !window.Backend.configured())
       ? "Not connected to Supabase — edits save to this browser only."
       : "Connected to Supabase — edits publish to live site wandereroutdoors.in.";
     p.appendChild(card("Welcome to the Control Room", [
@@ -585,6 +589,7 @@ function imageField(label, url, onChange) {
         el("button", { class: "btn btn-ghost", onclick: function () { save(); } }, ["Save to site now"])
       ])
     ]));
+    p.appendChild(card("Booking operations", [el("p",{class:"tip"},["Review booking requests, verify manual payments against your bank records and check availability before confirming."]),el("div",{class:"row"},[el("button",{class:"btn btn-primary",onclick:function(){showPanel("bookings");}},["Open booking inbox"]),el("button",{class:"btn btn-ghost",onclick:function(){showPanel("enquiries");}},["Open enquiries"])])]));
     p.appendChild(card("Tools & Backup", [
       el("div", { class: "grid2" }, [
         el("button", { class: "btn btn-ghost", onclick: exportJSON }, ["Export content as JSON"]),
@@ -611,7 +616,7 @@ function imageField(label, url, onChange) {
       rd.onload = function () {
         try {
           state = mergeState(JSON.parse(rd.result));
-          markDirty(); save(); toast("Imported and saved."); showPanel(currentPanel);
+          markDirty(); toast("Imported for review. Select Save to site when ready."); showPanel(currentPanel);
         } catch (e) { toast("Invalid JSON file.", false); }
       };
       rd.readAsText(f); inp.remove();
@@ -620,7 +625,7 @@ function imageField(label, url, onChange) {
   }
   async function resetAll() {
     if (!confirm("Reset the entire site to its default content? This erases all edits (bookings database is kept untouched).")) return;
-    state = deepClone(window.WO_DEFAULTS); markDirty(); await save(); showPanel(currentPanel); toast("Reset to defaults.");
+    state = deepClone(window.WO_DEFAULTS); markDirty(); showPanel(currentPanel); toast("Defaults loaded for review. Select Save to site to publish.");
   }
 
   /* ============================================================
@@ -1504,7 +1509,11 @@ function imageField(label, url, onChange) {
       return;
     }
 
-    var rows = await window.Backend.loadBookings();
+    var rows;
+    try { rows = await window.Backend.loadBookings(); } catch(e) {
+      wrap.textContent = ""; wrap.appendChild(el("p", {class:"tip",role:"alert"}, ["Unable to load bookings. Check your connection and permissions."]));
+      wrap.appendChild(el("button", {class:"btn btn-ghost",onclick:function(){showPanel("bookings");}},["Retry"])); return;
+    }
     wrap.innerHTML = "";
     if (!rows.length) {
       wrap.appendChild(el("p", { class: "tip" }, ["No booking records in database yet."]));
@@ -1518,7 +1527,10 @@ function imageField(label, url, onChange) {
     ].map(function (h) { return el("th", {}, [h]); }));
 
     var body = rows.map(function (r) {
-      var payStatus = r.payment_status || "pending";
+      var payStatus = String(r.payment_status || "Pending");
+      var payState = payStatus.trim().toLowerCase();
+      var isGateway = String(r.payment_provider || "").toLowerCase() === "razorpay";
+      var isPaid = payState === "paid";
       var bookStatus = String(r.status || "new").toLowerCase();
       var specialReq = String(r.special_req || "");
       var txnMatch = specialReq.match(/Transaction reference:\s*([^|]+)/i);
@@ -1526,10 +1538,10 @@ function imageField(label, url, onChange) {
 
       // Quick visual badge
       var statusColor = "#f59e0b"; // yellow/pending
-      if (payStatus === "Paid") statusColor = "#10b981"; // green
-      else if (payStatus === "Failed") statusColor = "#ef4444"; // red
+      if (isPaid) statusColor = "#10b981"; // green
+      else if (["failed","refunded"].includes(payState)) statusColor = "#ef4444"; // red
 
-      var paySelect = el("select", { style: { padding: "4px 8px", fontSize: "12px", borderRadius: "6px" } }, [
+      var paySelect = el("select", { disabled: isGateway, "aria-label":"Payment status", style: { padding: "4px 8px", fontSize: "12px", borderRadius: "6px" } }, [
         { val: "Pending", lbl: "Payment Pending" },
         { val: "Verification Required", lbl: "Verification Required" },
         { val: "Paid", lbl: "Paid (Verified)" },
@@ -1537,11 +1549,12 @@ function imageField(label, url, onChange) {
         { val: "Refunded", lbl: "Refunded" }
       ].map(function(opt){
         var o = el("option", { value: opt.val }, [opt.lbl]);
-        if (payStatus.toLowerCase().includes(opt.val.toLowerCase())) o.selected = true;
+        if (payState === opt.val.toLowerCase()) o.selected = true;
+        if (opt.val === "Paid" && !isPaid) o.disabled = true;
         return o;
       }));
 
-      var bookSelect = el("select", { style: { padding: "4px 8px", fontSize: "12px", borderRadius: "6px" } }, [
+      var bookSelect = el("select", { "aria-label":"Booking status", style: { padding: "4px 8px", fontSize: "12px", borderRadius: "6px" } }, [
         { val: "new", lbl: "New" },
         { val: "contacted", lbl: "Contacted" },
         { val: "confirmed", lbl: "Confirmed" },
@@ -1559,15 +1572,14 @@ function imageField(label, url, onChange) {
         style: { width: "110px", padding: "4px 6px", fontSize: "12px", marginTop: "4px" }
       });
 
-      var saveBtn = el("button", { class: "btn btn-primary mini", style: { padding: "4px 10px", marginTop: "4px" }, onclick: async function() {
+      var saveBtn = el("button", { disabled:window.Backend.previewOnly, class: "btn btn-primary mini", style: { padding: "4px 10px", marginTop: "4px" }, onclick: async function() {
         saveBtn.disabled = true;
         saveBtn.textContent = "Saving…";
-        var updates = {
-          payment_status: paySelect.value,
-          status: bookSelect.value,
-          txn_ref: txnInput.value.trim()
-        };
-        var res = await window.Backend.updateBooking(r.ref || r.id, updates);
+        var updates = { status: bookSelect.value };
+        if (!isGateway) { updates.payment_status = paySelect.value; updates.txn_ref = txnInput.value.trim(); }
+        if (!isPaid && bookSelect.value === "confirmed" && !confirm("Confirm this reservation despite payment not being verified?")) { saveBtn.disabled=false; saveBtn.textContent="Save Status"; return; }
+        var res;
+        try { res = await window.Backend.updateBooking(r.ref || r.id, updates); } catch(e) { res={ok:false,error:"Connection failed"}; }
         saveBtn.disabled = false;
         saveBtn.textContent = "Save Status";
         if (res && res.ok) {
@@ -1589,26 +1601,12 @@ function imageField(label, url, onChange) {
 
       // ---- Mark Payment as Received + WhatsApp confirmation (Requirement 5) ----
       // Extract amount: try the amount column first, then parse from notes metadata.
-      var amountVal = "";
+      var amountVal = r.amount || "";
       var metadataText = String(r.special_req || "");
       if(!amountVal && metadataText){
-        var amtMatch = metadataText.match(/Amount:\s*([^\s|]+)/i);
-        if(amtMatch) amountVal = amtMatch[1];
+        var amtMatch = metadataText.match(/Amount:\s*([^|]+)/i);
+        if(amtMatch) amountVal = amtMatch[1].trim();
       }
-      // If still no amount, try the trip cost from state.
-      if(!amountVal){
-        var tripItem = null;
-        var allSecs = [].concat(state.sections || [], state.extraSections || []);
-        for(var si = 0; si < allSecs.length; si++){
-          for(var ii = 0; ii < (allSecs[si].items || []).length; ii++){
-            if(allSecs[si].items[ii].name === (r.trip_title || r.package)){ tripItem = allSecs[si].items[ii]; break; }
-          }
-          if(tripItem) break;
-        }
-        if(tripItem && tripItem.cost) amountVal = tripItem.cost;
-      }
-
-      var isPaid = (payStatus === "Paid" || payStatus.toLowerCase().includes("paid"));
       var customerPhone = String(r.phone || "").replace(/\D/g, "");
       // Normalize Indian numbers to international format (91 prefix).
       if(customerPhone.length === 10) customerPhone = "91" + customerPhone;
@@ -1618,15 +1616,14 @@ function imageField(label, url, onChange) {
       var markPaidBtn = el("button", {
         class: "btn " + (isPaid ? "btn-ghost" : "btn-primary") + " mini",
         style: { padding: "4px 10px", marginTop: "4px", fontSize: "12px" },
-        disabled: isPaid,
+        disabled: window.Backend.previewOnly || isPaid || isGateway || ["failed","refunded"].includes(payState) || bookStatus === "cancelled",
         onclick: async function() {
+          if (!confirm("Have you independently verified the actual amount received and checked seat availability? This will mark the payment paid and confirm the booking.")) return;
           markPaidBtn.disabled = true;
           markPaidBtn.textContent = "Verifying…";
           // Update payment_status to "Paid" in the database.
-          var res = await window.Backend.updateBooking(r.ref || r.id, {
-            payment_status: "Paid",
-            status: "confirmed"
-          });
+          var res;
+          try { res = await window.Backend.updateBooking(r.ref || r.id, { payment_status:"Paid", status:"confirmed", txn_ref:txnInput.value.trim() }); } catch(e) { res={ok:false,error:"Connection failed"}; }
           if (res && res.ok) {
             toast("Payment marked as received & verified ✓");
             markPaidBtn.textContent = "✓ Payment Verified";
@@ -1636,7 +1633,8 @@ function imageField(label, url, onChange) {
             notifyWaBtn.style.display = "block";
             // Update local row state for the select.
             paySelect.value = "Paid";
-            bookSelect.value = "Confirmed";
+            bookSelect.value = "confirmed";
+            showPanel("bookings");
           } else {
             markPaidBtn.disabled = false;
             markPaidBtn.textContent = "✓ Mark Payment as Received";
@@ -1648,7 +1646,7 @@ function imageField(label, url, onChange) {
       // WhatsApp "Notify Customer" button — opens WhatsApp with prefilled message.
       var notifyWaBtn = el("button", {
         class: "btn btn-success mini",
-        style: { padding: "4px 10px", marginTop: "4px", fontSize: "12px", display: isPaid ? "block" : "none", background: "#25D366", color: "#fff", border: "none" },
+        style: { padding: "4px 10px", marginTop: "4px", fontSize: "12px", display: isPaid && !window.Backend.previewOnly ? "block" : "none", background: "#25D366", color: "#fff", border: "none" },
         onclick: function() {
           if(!customerPhone){
             toast("No customer phone number on file — cannot open WhatsApp.", false);
@@ -1657,8 +1655,8 @@ function imageField(label, url, onChange) {
           var ref = r.ref || r.id || "";
           var name = r.name || "Customer";
           var adventure = r.trip_title || r.package || r.trip_kind || r.type || "Adventure";
-          var date = r.travel_date || r.date || "TBD";
-          var amount = amountVal ? "₹" + amountVal : "the agreed amount";
+          var date = ((specialReq.match(/(?:^|\|)\s*Batch:\s*([^|]+)/i)||[])[1]||"").trim() || r.travel_date || r.date || "TBD";
+          var amount = "the agreed amount";
           var token = receiptTokenForRow || "";
           var receiptLink = "";
           if(token){
@@ -1676,12 +1674,12 @@ function imageField(label, url, onChange) {
             "Thank you for choosing The Wanderer Outdoors! 🌿 Live. Travel. Explore.";
 
           var waUrl = "https://wa.me/" + customerPhone + "?text=" + encodeURIComponent(msg);
-          window.open(waUrl, "_blank");
+          window.open(waUrl, "_blank", "noopener");
           toast("WhatsApp opened — press Send in the chat to notify the customer.");
         }
       }, ["💬 Notify Customer on WhatsApp"]);
 
-      return el("tr", {}, [
+      return el("tr", {"data-search":[r.ref,r.name,r.phone,r.email,r.trip_title,r.trip_kind].join(" ").toLowerCase(),"data-payment":payState,"data-booking":bookStatus}, [
         el("td", {}, [
           el("strong", { style: { color: "#d9582b", display: "block" } }, [r.ref || r.id || "—"]),
           el("span", { style: { fontSize: "11px", color: statusColor, fontWeight: "700" } }, [payStatus.toUpperCase()])
@@ -1694,13 +1692,13 @@ function imageField(label, url, onChange) {
         ]),
         el("td", {}, [el("strong", {}, [r.trip_title || r.package || r.trip_kind || r.type || "—"])]),
         el("td", {}, [
-          el("div", {}, [r.travel_date || r.date || "TBD"]),
+          el("div", {}, [((specialReq.match(/(?:^|\|)\s*Batch:\s*([^|]+)/i)||[])[1]||"").trim() || r.travel_date || r.date || "TBD"]),
           el("div", { style: { fontSize: "12px", color: "#9fb0a3" } }, [String(r.people || "1") + " pax"])
         ]),
         el("td", {}, [
           el("div", {}, [specialReq.match(/Payment:\s*([^|]+)/i) ? specialReq.match(/Payment:\s*([^|]+)/i)[1].trim() : "Payment details in notes"]),
           txnInput,
-          el("div", { style: { fontSize: "11px", color: "#9fb0a3", maxWidth: "240px", whiteSpace: "normal" } }, [specialReq || ""])
+          el("div", { style: { fontSize: "11px", color: "#9fb0a3", maxWidth: "240px", whiteSpace: "normal" } }, [specialReq.split(/\s*\|\s*/).filter(function(part){return !/^ReceiptToken:/i.test(part);}).join(" · ")])
         ]),
         el("td", {}, [paySelect]),
         el("td", {}, [bookSelect]),
@@ -1715,9 +1713,22 @@ function imageField(label, url, onChange) {
       ]);
     });
 
+    var paidCount = rows.filter(function(r){return String(r.payment_status || "").trim().toLowerCase() === "paid";}).length;
+    var pendingCount = rows.filter(function(r){return ["pending","verification required","new",""].includes(String(r.payment_status || "").trim().toLowerCase());}).length;
+    var attentionCount = rows.length - paidCount - pendingCount;
+    wrap.appendChild(el("div",{class:"booking-metrics"},[["Total bookings",rows.length],["Awaiting payment",pendingCount],["Verified payments",paidCount],["Other / attention",attentionCount]].map(function(m){return el("div",{class:"booking-metric"},[el("span",{},[m[0]]),el("strong",{},[String(m[1])])]);})));
+    var search = el("input",{type:"search",placeholder:"Search name, phone, trip or reference","aria-label":"Search bookings"});
+    var status = el("select",{"aria-label":"Filter payment status"},[["","All payment statuses"],["pending","Pending"],["verification required","Verification required"],["paid","Paid"],["failed","Failed"],["refunded","Refunded"]].map(function(v){return el("option",{value:v[0]},[v[1]]);}));
+    var bookingStatusFilter = el("select",{"aria-label":"Filter booking status"},[["","All booking statuses"],["new","New"],["contacted","Contacted"],["confirmed","Confirmed"],["cancelled","Cancelled"]].map(function(v){return el("option",{value:v[0]},[v[1]]);}));
+    var resultCount = el("p",{class:"tip",role:"status"},[]);
+    function filter(){var count=0;body.forEach(function(row){var show=row.dataset.search.includes(search.value.trim().toLowerCase()) && (!status.value || row.dataset.payment===status.value) && (!bookingStatusFilter.value || row.dataset.booking===bookingStatusFilter.value);row.hidden=!show;if(show)count++;});resultCount.textContent=count+" of "+rows.length+" bookings";}
+    search.addEventListener("input",filter);status.addEventListener("change",filter);bookingStatusFilter.addEventListener("change",filter);
+    wrap.appendChild(el("div",{class:"booking-filters"},[search,status,bookingStatusFilter,el("button",{class:"btn btn-ghost",onclick:function(){search.value="";status.value="";bookingStatusFilter.value="";filter();}},["Clear filters"]),el("button",{class:"btn btn-ghost",onclick:function(){showPanel("bookings");}},["Refresh"])]));
+    wrap.appendChild(resultCount);
     wrap.appendChild(el("div", { class: "tablewrap" }, [
       el("table", { class: "tbl" }, [el("thead", {}, [head]), el("tbody", {}, body)])
     ]));
+    filter();
   }
 
   /* ============================================================
@@ -1830,6 +1841,10 @@ function imageField(label, url, onChange) {
 
   /* ---------------- Init Control Room ---------------- */
   async function init() {
+    if(window.Backend && Backend.previewOnly){
+      var previewBanner=el("div",{style:{padding:"10px 16px",background:"#f3d28b",color:"#292616",fontWeight:"700",textAlign:"center"}},["PREVIEW — live data changes and payments are disabled"]);
+      document.body.prepend(previewBanner);
+    }
     // 1. Wire topbar & sidebar buttons
     var saveBtn = $("#saveBtn"); if (saveBtn) saveBtn.addEventListener("click", save);
     var signOutBtn = $("#signOutBtn"); if (signOutBtn) signOutBtn.addEventListener("click", signOut);
@@ -1956,6 +1971,8 @@ function imageField(label, url, onChange) {
     } catch(e) {
       console.warn('[Control Room] loadContent error:', e && e.message);
     }
+    contentLoaded = !!(remote && Object.keys(remote).length);
+    if (!contentLoaded && $("#saveBtn")) $("#saveBtn").disabled=true;
     if (!remote) {
       try { var raw = localStorage.getItem(LS_KEY); if (raw) remote = JSON.parse(raw); } catch (e) {}
     }
