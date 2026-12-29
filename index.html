@@ -25,7 +25,7 @@
 
 <link rel="canonical" id="canonical" href="https://www.wandereroutdoors.in/" />
 <link rel="icon" href="assets/logo.png" type="image/png" />
-<link rel="stylesheet" href="styles.css?v=20261030_v7" />
+<link rel="stylesheet" href="styles.css?v=20261229_preview1" />
 
 <!-- Keep canonical / og:url in sync with the current SPA route -->
 <script>
@@ -102,7 +102,7 @@
       <div class="booking-head">
         <span class="kicker" data-edit="booking.kicker">Book Your Adventure</span>
         <h2 data-edit="booking.title">Reserve your spot.</h2>
-        <p data-edit="booking.intro">Fill in the details and we'll confirm your booking on WhatsApp within 24 hours.</p>
+        <p data-edit="booking.intro">Choose your adventure and share your details. Our team will confirm availability and payment before your seat is booked.</p>
       </div>
 
       <div class="booking-card" id="bookingCard">
@@ -154,6 +154,8 @@
             <div class="err"></div>
           </div>
 
+          <div class="wo-booking-summary" id="woBookingSummary" aria-live="polite"><strong>Select your adventure</strong><p>Select a package to review its details.</p></div>
+          <p class="wo-booking-alert" id="woPaymentNotice" role="alert"></p>
           <!-- ===== Dynamic Configured Payment Block ===== -->
           <div class="pay-block" id="payBlock">
             <div class="pay-head">
@@ -203,7 +205,7 @@
           </div>
 
           <div class="booking-actions">
-            <button type="submit" class="submit-btn" id="confirmBookingBtn">Confirm Booking</button>
+            <button type="submit" class="submit-btn" id="confirmBookingBtn">Submit Booking Request</button>
             <span class="skip-note">Or message our coordinators directly on
               <a class="wa-inline" id="bookingWa" href="https://wa.me/917387778296" target="_blank" rel="noopener">WhatsApp 7387778296</a>
             </span>
@@ -367,8 +369,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="assets/js/config.js"></script>
-<script src="assets/js/backend.js"></script>
-<script src="assets/js/defaults.js?v=20261030_v7"></script>
-<script src="app.js?v=20261030_v7"></script>
+<script src="assets/js/backend.js?v=20261229_preview1"></script>
+<script src="assets/js/defaults.js?v=20261229_preview1"></script>
+<script src="app.js?v=20261229_preview1"></script>
 </body>
 </html>
