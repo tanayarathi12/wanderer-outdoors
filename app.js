@@ -683,9 +683,6 @@
     // Highlights Teaser Section
     home.appendChild(buildHighlightsSectionEl());
 
-    // Google Reviews & Testimonial Teaser Section
-    home.appendChild(buildReviewsTeaserEl());
-
     // Quick Booking CTA Banner
     const ctaBanner = document.createElement('div');
     ctaBanner.className = 'wrap';
@@ -1033,7 +1030,7 @@
         </div>
       </div>
     `;
-    if(coverUrl && item.imageFit === 'contain'){hero.style.backgroundImage='none';const photo=document.createElement('img');photo.className='wo-trip-full-photo';photo.src=coverUrl;photo.alt=item.name;hero.prepend(photo);}
+    if(coverUrl){if(item.imageFit === 'contain')hero.style.backgroundImage='none';hero.classList.add('wo-has-photo');const photo=document.createElement('img');photo.className='wo-trip-full-photo';photo.src=coverUrl;photo.alt=item.name;hero.prepend(photo);}
     view.appendChild(hero);
 
     hero.classList.add('wo-trip-title');
