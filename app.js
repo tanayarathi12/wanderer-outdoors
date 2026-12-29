@@ -425,24 +425,28 @@
   function enhanceViewMotion(root){
     if(revealObserver) revealObserver.disconnect();
     if(!window.IntersectionObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // Animate individual parts, never hide an entire section or navigation group.
-    const elements = root.querySelectorAll('.wo-film-intro .kicker, .wo-film-intro h2, .wo-film-intro > p, #featured-adventures > div:first-child .kicker, #featured-adventures > div:first-child h2, #featured-adventures > div:first-child a, .wo-highlights > .wrap > .kicker, .wo-highlights > .wrap > h2, .wo-highlights > .wrap > p, .wo-highlights .wo-arc, .wo-highlights .wo-arc-controls, .wo-highlights .wo-highlights-more, .category-header > *, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
+    // Reveal content as it arrives in the visible viewport, not before it appears.
+    const elements = root.querySelectorAll('.wo-film-intro .kicker, .wo-film-intro h2, .wo-film-intro > p, #featured-adventures > div:first-child .kicker, #featured-adventures > div:first-child h2, #featured-adventures > div:first-child a, .wo-highlights, .wo-highlights > .wrap > .kicker, .wo-highlights > .wrap > h2, .wo-highlights > .wrap > p, .wo-highlights .wo-arc, .wo-highlights .wo-arc-controls, .wo-highlights .wo-highlights-more, .category-header > *, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
     revealObserver = new IntersectionObserver(entries => {
       entries.forEach(entry => {
         if(!entry.isIntersecting) return;
         const el = entry.target;
         revealObserver.unobserve(el);
-        el.classList.add('wo-enter');
-        el.addEventListener('animationend', () => el.classList.remove('wo-enter'), {once:true});
+        if(!el.classList.contains('wo-motion-ready')) return;
+        el.classList.remove('wo-motion-ready');el.classList.add('wo-enter');
+        const finish=event=>{if(event.target!==el)return;el.classList.remove('wo-enter');el.removeEventListener('animationend',finish);};
+        el.addEventListener('animationend',finish);
       });
-    }, {threshold:0.02,rootMargin:'0px 0px 12px 0px'});
+    }, {threshold:0.025,rootMargin:'0px 0px -14% 0px'});
     elements.forEach((el,i) => {
-      const delay=el.matches('.wo-highlights .kicker,.wo-film-intro .kicker,#featured-adventures .kicker')?0:
-        el.matches('.wo-highlights h2,.wo-film-intro h2,#featured-adventures h2')?80:
-        el.matches('.wo-highlights > .wrap > p,.wo-film-intro > p')?150:(i%3)*45;
+      const delay=el.matches('.wo-highlights,.wo-highlights .kicker,.wo-film-intro .kicker,#featured-adventures .kicker')?0:
+        el.matches('.wo-highlights h2,.wo-film-intro h2,#featured-adventures h2')?190:
+        el.matches('.wo-highlights > .wrap > p,.wo-film-intro > p')?360:
+        el.matches('.wo-highlights .wo-arc')?170:Math.min((i%3)*90,180);
       el.style.setProperty('--wo-delay',delay+'ms');
       el.style.setProperty('--wo-x','0px');
-      revealObserver.observe(el);
+      // No hidden containers: ready items are still legible if scrolling rapidly.
+      if(el.getBoundingClientRect().top>innerHeight*.80){el.classList.add('wo-motion-ready');revealObserver.observe(el);}
     });
   }
   function showBrandIntro(){
