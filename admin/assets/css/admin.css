@@ -239,3 +239,15 @@ input[type=checkbox] { accent-color: #1f4d36; cursor: pointer; }
   }
 }
 
+
+/* Booking operations workspace */
+.booking-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 18px}
+.booking-metric{padding:16px;background:#17251c;border:1px solid #304438;border-radius:12px}
+.booking-metric span{display:block;color:#b7c7ba;font-size:12px;margin-bottom:6px}
+.booking-metric strong{font-size:25px;color:#f0f6ef}
+.booking-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
+.booking-filters input,.booking-filters select{min-height:42px;flex:1;min-width:150px}
+.booking-filters input{flex:2;min-width:220px}
+.tbl tr[hidden]{display:none}
+.tbl thead th{position:sticky;top:0;background:#18251d;z-index:1}
+@media(max-width:700px){.booking-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.booking-filters>*{width:100%;min-width:0!important}.booking-metric{padding:12px}}
