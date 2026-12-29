@@ -204,7 +204,7 @@
   // Section & Item Lookups
   // --------------------------------------------------------------
   function allSections(){
-    return [].concat(state.sections || [], state.extraSections || []);
+    return [].concat(state.sections || [], state.extraSections || []).filter(s=>s && s.hidden!==true);
   }
 
   function findSection(keyOrId){
@@ -542,33 +542,43 @@
   }
 
   // True projected 3D terrain mesh, drawn only on interaction (no large 3D dependency).
-  function buildTerrainExplorer(){
-    const section=document.createElement('section');section.className='wo-terrain wrap';
-    section.innerHTML='<div class="wo-terrain-copy"><span class="kicker">Find your kind of adventure</span><h2>Adventure from a new angle.</h2><p>Rotate the mountain landscape, then choose where your next journey begins.</p><div class="wo-terrain-links"></div></div><div class="wo-terrain-stage"><canvas aria-label="Interactive illustrative 3D mountain landscape" role="img"></canvas><div class="wo-terrain-controls"><button type="button" aria-label="Rotate landscape left">↶</button><span>Drag to rotate</span><button type="button" aria-label="Rotate landscape right">↷</button></div><small>Illustrative terrain · not a route map</small></div>';
-    const links=section.querySelector('.wo-terrain-links');
-    [['Treks','treks'],['Camps','summer-camps'],['Tours','tours'],['Outings','outings']].forEach(([label,path])=>{const a=document.createElement('a');a.href='#/'+path;a.className='btn-ghost';a.textContent=label+' ↗';a.onclick=e=>{e.preventDefault();navigate(path);};links.appendChild(a);});
-    const canvas=section.querySelector('canvas'),ctx=canvas.getContext('2d');if(!ctx)return section;
-    const N=24,points=[];for(let j=0;j<=N;j++){for(let i=0;i<=N;i++){const x=(i/N-.5)*2,z=(j/N-.5)*2;
-      const peak=(cx,cz,s,h)=>h*Math.exp(-((x-cx)**2+(z-cz)**2)/s);
-      const y=.03+peak(-.38,-.21,.15,.90)+peak(.40,.08,.13,.73)+peak(.13,-.60,.08,.50)+.07*Math.sin(x*18+z*8)*Math.cos(z*13);
-      points.push({x,y,z});}}
-    let angle=-.62,drag=null,scheduled=false;
-    function draw(){scheduled=false;const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
-      const scale=Math.min(w*.33,h*.49),cs=Math.cos(angle),sn=Math.sin(angle);
-      const project=p=>{const x=p.x*cs-p.z*sn,z=p.x*sn+p.z*cs;return {x:w/2+x*scale,y:h*.64+z*scale*.45-p.y*scale*.95,z:z+p.y*.03};};
-      const mesh=points.map(project),faces=[];
-      for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+1,c=a+N+1,d=c+1;[[a,b,c],[b,d,c]].forEach(ids=>{const height=ids.reduce((sum,k)=>sum+points[k].y,0)/3;const shade=(points[ids[1]].y-points[ids[0]].y)*55;faces.push({ids,depth:ids.reduce((sum,k)=>sum+mesh[k].z,0)/3,fill:height>.56?'hsl(43 22% '+Math.min(87,65+height*14+shade)+'%)':'hsl('+Math.round(150-height*32)+' 28% '+Math.max(22,Math.min(62,31+height*36+shade))+'%)'});});}
-      ctx.fillStyle='#0c2018';ctx.beginPath();ctx.ellipse(w/2,h*.79,w*.35,h*.12,0,0,Math.PI*2);ctx.fill();
-      faces.sort((a,b)=>a.depth-b.depth).forEach(f=>{ctx.beginPath();f.ids.forEach((k,i)=>{const p=mesh[k];i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);});ctx.closePath();ctx.fillStyle=f.fill;ctx.fill();ctx.strokeStyle='rgba(230,240,225,.12)';ctx.lineWidth=.6;ctx.stroke();});
-      const trail=[];for(let i=0;i<=N;i++){const j=Math.floor(N*.68+Math.sin(i*.34)*3);const p=mesh[j*(N+1)+i];trail.push(p);}ctx.beginPath();trail.forEach((p,i)=>i?ctx.lineTo(p.x,p.y-2):ctx.moveTo(p.x,p.y-2));ctx.strokeStyle='#f5ba70';ctx.lineWidth=2.5;ctx.setLineDash([4,5]);ctx.stroke();ctx.setLineDash([]);
+  // Live catalogue discovery: every interaction leads to an existing category or trip.
+  function buildAdventureExplorer(){
+    const section=document.createElement('section');section.className='wo-discovery wrap';
+    const categories=allSections().filter(sec=>!sec.hidden && (sec.items||[]).length);
+    if(!categories.length)return section;
+    section.innerHTML='<header class="wo-discovery-header"><div><p class="kicker">Explore by experience</p><h2>Where does your heart take you?</h2></div><p>Choose your escape. Discover upcoming adventures and real trip details.</p></header><div class="wo-discovery-tabs" aria-label="Experience categories"></div><div class="wo-discovery-stage" aria-live="polite"></div>';
+    const tabs=section.querySelector('.wo-discovery-tabs'),stage=section.querySelector('.wo-discovery-stage');
+    let selected=categories.findIndex(sec=>sec.key==='treks');if(selected<0)selected=0;let current=0;
+    function makeButton(label,fn,cls='btn-ghost'){const btn=document.createElement('button');btn.type='button';btn.className=cls;btn.textContent=label;btn.onclick=fn;return btn;}
+    function render(){
+      const sec=categories[selected];const trips=(sec.items||[]);if(!trips.length)return;
+      current=(current+trips.length)%trips.length;
+      const item=trips[current],route=sec.key+'/'+(item.slug||item.id);
+      Array.from(tabs.children).forEach((t,i)=>t.setAttribute('aria-pressed',String(i===selected)));
+      stage.replaceChildren();
+      const visual=document.createElement('div');visual.className='wo-discovery-visual';
+      const photo=document.createElement('img');
+      const gallery=Array.isArray(sec.gallery)?sec.gallery:[],g=gallery[0];const scenery=(typeof g==='string'?g:g?.url)||item.coverImage?.url||window.WO_HERO_PHOTO;
+      photo.src=scenery;photo.alt=sec.kicker||sec.title||item.name;photo.loading='lazy';visual.appendChild(photo);
+      const label=document.createElement('span');label.className='wo-discovery-type';label.textContent=bookTypeFor(sec);visual.appendChild(label);
+      const content=document.createElement('div');content.className='wo-discovery-content';
+      const text=document.createElement('div');text.className='wo-discovery-story';text.innerHTML=`<span class="kicker">${escapeHtml(sec.title||sec.kicker||'Adventure')}</span><h3>${escapeHtml(item.name)}</h3><p class="wo-discovery-meta">${escapeHtml([item.days,item.pickup,item.dates].filter(Boolean).join(' · '))}</p>${item.cost?`<strong class="wo-discovery-price">₹${escapeHtml(item.cost)} <small>per person</small></strong>`:''}`;
+      content.appendChild(text);
+      if(item.coverImage?.url && item.coverImage.url!==scenery){const poster=document.createElement('img');poster.className='wo-discovery-poster';poster.src=item.coverImage.url;poster.alt=item.name+' trip poster';poster.loading='lazy';content.appendChild(poster);}
+      const actions=document.createElement('div');actions.className='wo-discovery-actions';
+      actions.append(makeButton('View trip details →',()=>navigate(route),'btn-primary'));
+      if(item.visibility?.booking!==false)actions.append(makeButton('Book now',()=>bookThis(sec.key,item.id,item)));
+      actions.append(makeButton('Explore all '+bookTypeFor(sec).toLowerCase()+'s',()=>navigate(sec.key)));
+      content.appendChild(actions);
+      const controls=document.createElement('div');controls.className='wo-discovery-controls';
+      const prev=makeButton('←',()=>{current--;render();});prev.setAttribute('aria-label','Previous trip');prev.disabled=trips.length<2;
+      const next=makeButton('→',()=>{current++;render();});next.setAttribute('aria-label','Next trip');next.disabled=trips.length<2;
+      const count=document.createElement('span');count.textContent=(current+1)+' / '+trips.length;controls.append(prev,count,next);content.appendChild(controls);
+      stage.append(visual,content);
     }
-    function requestDraw(){if(!scheduled){scheduled=true;requestAnimationFrame(draw);}}
-    canvas.addEventListener('pointerdown',e=>{drag=e.clientX;canvas.setPointerCapture(e.pointerId);});
-    canvas.addEventListener('pointermove',e=>{if(drag===null)return;angle+=(e.clientX-drag)*.013;drag=e.clientX;requestDraw();});
-    ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>canvas.addEventListener(ev,()=>{drag=null;}));
-    const buttons=section.querySelectorAll('.wo-terrain-controls button');buttons[0].onclick=()=>{angle-=Math.PI/8;requestDraw();};buttons[1].onclick=()=>{angle+=Math.PI/8;requestDraw();};
-    requestAnimationFrame(draw);if(window.ResizeObserver){const ro=new ResizeObserver(requestDraw);ro.observe(canvas);}
-    return section;
+    categories.forEach((sec,i)=>{const btn=makeButton(sec.kicker||bookTypeFor(sec),()=>{selected=i;current=0;render();});tabs.append(btn);});
+    render();return section;
   }
 
   function buildHomeView(){
@@ -599,7 +609,7 @@
     const heroCtaEl = heroSec.querySelector("#heroCta");
     if(heroCtaEl) heroCtaEl.addEventListener("click", function(e){ e.preventDefault(); openConfiguredDestination(state.hero.ctaHref || "#/treks"); });
     home.appendChild(heroSec);
-    home.appendChild(buildTerrainExplorer());
+    home.appendChild(buildAdventureExplorer());
 
     // Quick Category Discovery Pills
     const disc = document.createElement('div');
@@ -887,7 +897,7 @@
     const detailRoute = (sec.key || 'treks') + '/' + slug;
 
     card.innerHTML = `
-      <div class="trip-card-media ${item.imageFit !== 'cover' ? 'fit-contain' : ''}">
+      <div class="trip-card-media ${item.imageFit === 'contain' ? 'fit-contain' : item.imageFit==='fill'?'fit-fill':''}">
         ${coverUrl ? `<img class="wo-cover-photo" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(item.name)}" loading="lazy">` : ''}
         ${badgeText ? `<span class="trip-badge">${escapeHtml(badgeText)}</span>` : ''}
       </div>
@@ -915,19 +925,20 @@
           </div>
           <div class="trip-card-actions">
             <button class="btn-ghost mini" data-action="view-trip">${(item.documents||[]).length?'Trip details & brochures':'Details'}</button>
-            <button class="book-now mini" data-action="book-card-item">Book Now</button>
+            ${item.visibility?.booking!==false?'<button class="book-now mini" data-action="book-card-item">Book Now</button>':''}
           </div>
         </div>
       </div>
     `;
 
+    const coverPhoto=card.querySelector(".wo-cover-photo");if(coverPhoto)coverPhoto.style.objectPosition=item.imagePosition||"center";
     const cardBody = card.querySelector('.trip-card-body');
     if(itemColors.background && cardBody) cardBody.style.backgroundColor = itemColors.background;
     if(itemColors.text && cardBody) cardBody.style.color = itemColors.text;
     const detailsBtn = card.querySelector('[data-action="view-trip"]');
     const bookBtn = card.querySelector('[data-action="book-card-item"]');
-    if(itemColors.buttonBackground){ detailsBtn.style.backgroundColor=itemColors.buttonBackground; bookBtn.style.backgroundColor=itemColors.buttonBackground; }
-    if(itemColors.buttonText){ detailsBtn.style.color=itemColors.buttonText; bookBtn.style.color=itemColors.buttonText; }
+    if(itemColors.buttonBackground){ detailsBtn.style.backgroundColor=itemColors.buttonBackground; if(bookBtn)bookBtn.style.backgroundColor=itemColors.buttonBackground; }
+    if(itemColors.buttonText){ detailsBtn.style.color=itemColors.buttonText; if(bookBtn)bookBtn.style.color=itemColors.buttonText; }
     card.style.cursor = 'pointer';
     card.addEventListener('click', (e) => {
       if(e.target.closest('button') || e.target.closest('a')) return;
@@ -938,7 +949,7 @@
       const dest = (item.buttonLinks && item.buttonLinks.details) || '';
       if(dest) openConfiguredDestination(dest); else navigate(detailRoute);
     });
-    bookBtn.addEventListener('click', (e) => {
+    if(bookBtn)bookBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const dest = (item.buttonLinks && item.buttonLinks.book) || '';
       if(dest) openConfiguredDestination(dest); else bookThis(sec.key, item.id, item);
@@ -985,6 +996,8 @@
     hero.className = 'trip-hero' + (item.imageFit === 'contain' ? ' fit-contain' : '');
     if(coverUrl){
       hero.style.backgroundImage = `url('${coverUrl}')`;
+      hero.style.backgroundPosition=item.imagePosition||'center';
+      if(item.imageFit==='fill')hero.style.backgroundSize='100% 100%';
       hero.style.cursor = 'pointer';
       hero.title = 'Click to view full photo';
       hero.addEventListener('click', (e) => {
@@ -1006,7 +1019,7 @@
         </div>
       </div>
     `;
-    if(coverUrl && item.imageFit !== 'cover'){hero.style.backgroundImage='none';const photo=document.createElement('img');photo.className='wo-trip-full-photo';photo.src=coverUrl;photo.alt=item.name;hero.prepend(photo);}
+    if(coverUrl && item.imageFit === 'contain'){hero.style.backgroundImage='none';const photo=document.createElement('img');photo.className='wo-trip-full-photo';photo.src=coverUrl;photo.alt=item.name;hero.prepend(photo);}
     view.appendChild(hero);
 
     hero.classList.add('wo-trip-title');
@@ -2096,10 +2109,10 @@
 
     // Toggle box visibility
     const isUpi = upiRadio && upiRadio.checked;
-    if(window.Backend && Backend.previewOnly){
+    if(window.Backend && (Backend.previewOnly || (item?.payment?.pricingMode && item.payment.pricingMode!=='legacy'))){
       if(upiBox) upiBox.style.display='none';
       if(cashBox) cashBox.style.display='none';
-      if(notice) notice.textContent='Preview only: no real payment or booking will be made.';
+      if(notice) notice.textContent=Backend.previewOnly?'Preview only: no real payment or booking will be made.':'Online checkout is not active for this payment plan. Contact the team before paying.';
       return;
     }
     if(upiBox) upiBox.style.display = (upiEnabled && isUpi) ? 'block' : 'none';
@@ -2110,7 +2123,12 @@
   function getEffectiveBatches(item){
     if(!item) return [];
     if(Array.isArray(item.batches) && item.batches.length > 0){
-      return item.batches.filter(Boolean);
+      return item.batches.filter(Boolean).filter(b=>{
+        const m=String(b).match(/(?:^|\D)(\d{1,2})(?:st|nd|rd|th)?(?:\s*[-–—]\s*(\d{1,2}))?\s+([A-Za-z]{3,9})\s+(20\d{2})\s*$/i);
+        if(!m)return true;
+        const month=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[3].slice(0,3).toLowerCase());if(month<0)return true;
+        const end=new Date(Number(m[4]),month,Number(m[2]||m[1]));const today=new Date();today.setHours(0,0,0,0);return isNaN(end)||end>=today;
+      });
     }
     // Fallback: if batches is a newline/comma-separated string
     if(typeof item.batches === 'string' && item.batches.trim()){
@@ -2242,6 +2260,29 @@
     if(!box) return;
     const item = getSelectedItemData(form.querySelector('#bkPkg')?.value);
     const count = Number(form.querySelector('#bkPeople')?.value);
+    const pay=item?.payment||{},mode=pay.pricingMode||'legacy';
+    let choice=form.querySelector('#woPriceChoice');
+    if(!choice){
+      const field=document.createElement('div');field.id='woPricePlan';field.className='field';field.dataset.field='pricePlan';
+      field.innerHTML='<label for="woPriceChoice">Payment amount</label><select id="woPriceChoice" name="pricePlan"></select><p class="err"></p>';
+      box.insertAdjacentElement('afterend',field);choice=field.querySelector('select');choice.addEventListener('change',()=>updateBookingSummary(form));
+    }
+    const plan=choice.parentElement;
+    plan.hidden=mode==='legacy';
+    if(mode!=='legacy'){
+      const prev=choice.dataset.pkg===item?.id?choice.value:'';
+      const modes=mode==='both'?['full','advance']:mode==='full'?['full']:mode==='advance'?['advance']:[];
+      if(choice.dataset.pkg!==item?.id||choice.dataset.mode!==mode||!choice.options.length){
+        choice.replaceChildren();modes.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m==='full'?'Pay full amount':'Pay advance';choice.appendChild(o);});
+        if(modes.includes(prev))choice.value=prev;
+        choice.dataset.pkg=item?.id||'';choice.dataset.mode=mode;
+      }
+      const quote=window.WO_quotePayment(pay,count,choice.value);
+      const money=n=>'₹'+(n/100).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2});
+      box.querySelector('strong').textContent=item?.name||'Select your adventure';
+      box.querySelector('p').textContent=quote.ok?count+' participant(s) · Total '+money(quote.total)+' · Pay now '+money(quote.due)+' · Remaining '+money(quote.balance):quote.error;
+      return;
+    }
     const published = item && (item.payment?.amount || item.cost);
     box.querySelector('strong').textContent = item ? item.name : 'Select your adventure';
     box.querySelector('p').textContent = (Number.isInteger(count) && count > 0 ? count+' participant(s) · ' : '') + (published ? 'Published price / payment amount: '+ (/[0-9]/.test(String(published)) ? '₹' : '')+published+' · Confirm total with our team before paying.' : 'Select a package to review its details.');
@@ -2300,6 +2341,11 @@
     if(!v('type')) errs.type = 'Select an adventure category.';
     const selected = getSelectedItemData(v('pkg'));
     if(!selected || !allSections().some(sec => bookTypeFor(sec) === v('type') && (sec.items || []).some(it => it.id === selected.id && (!it.visibility || it.visibility.booking !== false)))) errs.pkg = 'Select an available package.';
+    if(selected?.payment?.pricingMode && selected.payment.pricingMode!=='legacy'){
+      const q=window.WO_quotePayment(selected.payment,people,form.querySelector('#woPriceChoice')?.value);
+      if(!q.ok)errs.pricePlan=q.error;
+      if(!Backend.previewOnly)errs.payment='This trip uses the new pricing system. Online checkout is not activated yet; please contact the team.';
+    }
     if(!form.querySelector('input[name="payMethod"]:checked:not(:disabled)')) errs.payment = 'Choose an available payment method or contact the team.';
 
     return errs;
@@ -3061,8 +3107,9 @@
   // Hero Background & Theme Application (Requirement 5)
   // --------------------------------------------------------------
   function applyHeroBg(heroEl){
-    const bgUrl = state.hero.bg || "https://images.unsplash.com/photo-1486870591958-9b9d0d1dda99?w=1800&q=70";
-    document.documentElement.style.setProperty('--hero-fit', state.hero.imageFit === 'cover' ? 'cover' : 'contain');
+    const bgUrl = window.WO_heroPhoto(state.hero);
+    document.documentElement.style.setProperty('--hero-fit', state.hero.imageFit==='contain'?'contain':state.hero.imageFit==='fill'?'100% 100%':'cover');
+    document.documentElement.style.setProperty('--hero-position',state.hero.imagePosition||'center');
     document.documentElement.style.setProperty('--hero-bg-image', `url("${bgUrl}")`);
     if(!heroEl) heroEl = $('.hero');
     if(heroEl){
