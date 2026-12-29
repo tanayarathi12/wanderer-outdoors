@@ -426,7 +426,7 @@
     if(revealObserver) revealObserver.disconnect();
     if(!window.IntersectionObserver || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     // Reveal content as it arrives in the visible viewport, not before it appears.
-    const elements = root.querySelectorAll('.wo-film-intro .kicker, .wo-film-intro h2, .wo-film-intro > p, #featured-adventures > div:first-child .kicker, #featured-adventures > div:first-child h2, #featured-adventures > div:first-child a, .wo-highlights, .wo-highlights > .wrap > .kicker, .wo-highlights > .wrap > h2, .wo-highlights > .wrap > p, .wo-highlights .wo-arc, .wo-highlights .wo-arc-controls, .wo-highlights .wo-highlights-more, .category-header > *, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
+    const elements = root.querySelectorAll('.wo-film-intro .kicker, .wo-film-intro h2, .wo-film-intro > p, #featured-adventures > div:first-child .kicker, #featured-adventures > div:first-child h2, #featured-adventures > div:first-child a, .wo-highlights, .wo-highlights > .wrap > .kicker, .wo-highlights > .wrap > h2, .wo-highlights > .wrap > p, .wo-highlights .wo-arc, .wo-highlights .wo-arc-controls, .wo-highlights .wo-highlights-more, .wo-home-finale, .category-header > *, .trip-hero-content > *, .trip-block, .trip-card, .blog-card, .review-card, .custom-trip-cta, .booking-head, .view-gallery h1, .view-reviews h1, .view-blog h1, .view-contact h1, .view-faq h1');
     revealObserver = new IntersectionObserver(entries => {
       entries.forEach(entry => {
         if(!entry.isIntersecting) return;
@@ -445,6 +445,13 @@
         el.matches('.wo-highlights .wo-arc')?170:Math.min((i%3)*90,180);
       el.style.setProperty('--wo-delay',delay+'ms');
       el.style.setProperty('--wo-x','0px');
+      const isTrip=el.matches('.trip-card'),isHighlights=el.matches('.wo-highlights');
+      if(isTrip||isHighlights){
+        el.classList.add('wo-sweep');
+        el.style.setProperty('--wo-sweep-x',isHighlights?'100%':((Array.from(el.parentElement.children).indexOf(el)%2===0)?'-105%':'105%'));
+      }else if(el.matches('.wo-home-finale'))el.classList.add('wo-finale-motion');
+      else if(el.matches('.wo-highlights .wo-arc'))el.classList.add('wo-carousel-motion');
+      else if(el.matches('h1,h2,h3,.kicker,p'))el.classList.add('wo-text-motion');
       // No hidden containers: ready items are still legible if scrolling rapidly.
       if(el.getBoundingClientRect().top>innerHeight*.80){el.classList.add('wo-motion-ready');revealObserver.observe(el);}
     });
@@ -556,6 +563,81 @@
 
   // A scroll-directed short film. The visual panels are an illustrative story, not trip footage.
   let viewCleanups=[];
+  // Catalogue-backed, private recommendation quiz (no booking or customer-data storage).
+  function woTripAgeRule(item){
+    const t=[item.name,item.subsection,item.desc].filter(Boolean).join(' ').toLowerCase();
+    const range=t.match(/(?:ages?|aged|age\s*group)\s*[:(\s]*([0-9]{1,2})\s*(?:[-–—]|to)\s*([0-9]{1,2})\b|\b([0-9]{1,2})\s*[-–—]\s*([0-9]{1,2})\s*(?:years?\s*old|yrs?\b)/i);
+    const minimum=t.match(/(?:ages?|aged|minimum age|age\s*group)\s*[:(\s]*([0-9]{1,2})\s*(?:\+|and above|or above|and up)|\b([0-9]{1,2})\s*\+\s*(?:years?|yrs?)\b/i);
+    const child=/\b(kids?|children|youth|teenagers?|school students|junior)\b/.test(t)||/\b(\d+)\s*[-–]\s*(1[0-7])\s*(?:years? old|yrs?)/i.test(t);
+    if(range)return {min:Number(range[1]||range[3]),max:Number(range[2]||range[4]),child,known:true};
+    if(minimum)return {min:Number(minimum[1]||minimum[2]),max:null,child,known:true};
+    return {min:null,max:null,child,known:false};
+  }
+  function woRankAdventures(catalogue,answers){
+    const interests={trek:/trek|hike|summit|trail|mountain|fort|waterfall|rappell|climb/i,water:/waterfall|kayak|raft|lake|river|beach|water|swim/i,nature:/forest|wildlife|nature|safari|farm|bird|flower|jungle|star|camp/i,culture:/heritage|culture|village|temple|monastery|tour|city|history|local/i,camp:/camp|tent|bonfire|night|star|outdoor/i};
+    const result=[];
+    for(const {item,sec} of catalogue){
+      const rule=woTripAgeRule(item),age=answers.age;
+      if(!Number.isFinite(age)||age<1||age>100)continue;
+      if(rule.known&&(age<rule.min||(rule.max!==null&&age>rule.max)))continue;
+      if(age<18&&!rule.known)continue;
+      if(age>=18&&rule.child)continue;
+      const label=[item.name,item.subsection,sec.title,sec.key,item.desc,...(item.highlights||[])].join(' ');
+      const chosen=interests[answers.interest];
+      if(chosen&&!chosen.test(label))continue;
+      let score=chosen?6:1, reasons=[chosen?'Matches your outdoor interests':'Explore a listed adventure'];
+      const duration=String(item.days||'').toLowerCase(),days=Number(duration.match(/\d+/)?.[0]||0);
+      if(answers.duration==='day'&&days===1){score+=4;reasons.push('Day trip');}
+      if(answers.duration==='weekend'&&days>=2&&days<=3){score+=4;reasons.push('Short getaway');}
+      if(answers.duration==='long'&&days>=4){score+=4;reasons.push('Multi-day experience');}
+      if(answers.duration!=='any'&&days&&((answers.duration==='day'&&days!==1)||(answers.duration==='weekend'&&(days<2||days>3))||(answers.duration==='long'&&days<4)))score-=3;
+      const strenuous=/summit|expedition|high altitude|challenging|strenuous|advanced|technical|rafting|rappelling/i.test(label);
+      const relaxed=/family|heritage|farm|nature walk|safari|stargazing|lakeside|leisure|easy/i.test(label);
+      if(answers.pace==='easy'&&strenuous)continue;
+      if(answers.pace==='easy'&&relaxed){score+=3;reasons.push('Relaxed outdoor theme');}
+      if(answers.pace==='active'&&/trek|hike|kayak|adventure|camp/i.test(label)){score+=3;reasons.push('Active outdoor theme');}
+      if(answers.pace==='challenge'&&strenuous){score+=3;reasons.push('Adventure-focused theme');}
+      if(rule.known){score+=2;reasons.push(rule.max===null?'Listed minimum age '+rule.min+'+':'Listed age '+rule.min+'–'+rule.max);}
+      else reasons.push('Age eligibility not listed — confirm with the team');
+      if(score>0)result.push({item,sec,score,reasons});
+    }
+    return result.sort((a,b)=>b.score-a.score).slice(0,4);
+  }
+  function woAdventurePicker(){
+    const catalogue=allSections().flatMap(sec=>(sec.items||[]).filter(item=>item&&item.name&&item.hidden!==true&&item.visibility?.booking!==false).map(item=>({item,sec})));
+    const modal=document.createElement('dialog');modal.className='wo-discovery-dialog';modal.setAttribute('aria-labelledby','wo-discovery-title');
+    modal.innerHTML='<div class="wo-discovery-head"><div><span class="kicker">The Wanderer Outdoors</span><h2 id="wo-discovery-title">Find your adventure match.</h2></div><button type="button" class="wo-discovery-close" aria-label="Close recommendations">×</button></div><div class="wo-discovery-tabs" role="group" aria-label="Explore options"><button type="button" data-tab="quiz" aria-pressed="true">Trip finder</button><button type="button" data-tab="map" aria-pressed="false">Explore destinations</button></div><div class="wo-discovery-body"><div data-panel="quiz"><p>Tell us a little about your adventure mood. We will match you with listed trips, not make a booking.</p><form class="wo-quiz-form"><label>Age of the traveller<input name="age" type="number" inputmode="numeric" min="1" max="100" required placeholder="Enter age"></label><label>What gets you outdoors?<select name="interest"><option value="any">A bit of everything</option><option value="trek">Mountain trails & summits</option><option value="water">Lakes, waterfalls & water activities</option><option value="nature">Forests, wildlife & nature</option><option value="culture">Culture, local life & sightseeing</option><option value="camp">Camping & nights under the stars</option></select></label><label>What is your preferred pace?<select name="pace"><option value="easy">Relaxed and beginner-friendly</option><option value="active">Active, with a little challenge</option><option value="challenge">Adventure and a bigger challenge</option></select></label><label>How long can you get away?<select name="duration"><option value="any">Flexible</option><option value="day">One day</option><option value="weekend">2–3 days</option><option value="long">4 days or more</option></select></label><button type="submit" class="btn-primary wo-quiz-submit">Show my matches ↗</button></form><div class="wo-quiz-results" aria-live="polite"></div><p class="wo-quiz-note">Your answers stay in this window. Age, fitness, weather, availability and final eligibility must be confirmed with the trip team before booking.</p></div><div data-panel="map" hidden><p>Choose a destination from the published trip catalogue to explore its location.</p><div class="wo-map-places"></div><div class="wo-map-result"></div><p class="wo-quiz-note">The map is for orientation, not a route or meeting point. Maps load only when you choose a destination.</p></div></div>';
+    const close=modal.querySelector('.wo-discovery-close'),form=modal.querySelector('form'),results=modal.querySelector('.wo-quiz-results');
+    const tabs=[...modal.querySelectorAll('[data-tab]')];
+    function tab(name){tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===name)));modal.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==name);}
+    tabs.forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+    close.onclick=()=>modal.close();modal.addEventListener('click',e=>{if(e.target===modal)modal.close();});
+    function openTrip(item,sec){modal.close();if(item.buttonLinks?.details)openConfiguredDestination(item.buttonLinks.details);else navigate((sec.key||'treks')+'/'+(item.slug||window.WO_slugify?.(item.name)||item.id));}
+    form.addEventListener('submit',e=>{
+      e.preventDefault();const f=new FormData(form),age=Number(f.get('age')),matches=woRankAdventures(catalogue,{age,interest:f.get('interest'),pace:f.get('pace'),duration:f.get('duration')});
+      results.replaceChildren();const heading=document.createElement('h3');heading.textContent=matches.length?'Your adventure matches':'No clear match for these answers';results.appendChild(heading);
+      if(!matches.length){const p=document.createElement('p');p.textContent=age<18?'No listed trip has matching interests and a clearly stated eligible age. Please ask the Wanderer team about suitable options.':'Try changing your interests or pace, or explore the full catalogue.';results.appendChild(p);}
+      matches.forEach(({item,sec,reasons})=>{const card=document.createElement('article');card.className='wo-match-card';const name=document.createElement('strong');name.textContent=item.name;const meta=document.createElement('p');meta.textContent=[item.days,item.dates,item.cost?'₹'+item.cost:null].filter(Boolean).join(' · ');const reason=document.createElement('small');reason.textContent=reasons.join(' · ');const button=document.createElement('button');button.type='button';button.className='btn-ghost';button.textContent='View trip details ↗';button.onclick=()=>openTrip(item,sec);card.append(name,meta,reason,button);results.appendChild(card);});
+    });
+    // Match only actual catalogue names to recognized destination names; never invent a venue or route.
+    const places=[['Panchgani',/panchgani/i],['Koyna',/koyna/i],['Devkund Waterfall',/devkund/i],['Andharban',/andharban/i],['Rajmachi',/rajmachi/i],['Rajgad Fort',/rajgad/i],['Vasota Fort',/vasota/i],['Manali',/manali/i],['Hampta Pass',/hampta pass/i],['Spiti Valley',/spiti/i],['Meghalaya',/meghalaya/i],['Ladakh',/ladakh/i],['Kedarkantha',/kedarkantha/i],['Valley of Flowers',/valley of flowers/i],['Pune',/pune/i],['Vietnam',/vietnam/i]];
+    const placesEl=modal.querySelector('.wo-map-places'),mapResult=modal.querySelector('.wo-map-result');
+    places.forEach(([name,pattern])=>{const trips=catalogue.filter(({item})=>pattern.test(item.name));if(!trips.length)return;
+      const button=document.createElement('button');button.type='button';button.className='btn-ghost';button.textContent=name;button.onclick=()=>{placesEl.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));mapResult.replaceChildren();const map=document.createElement('iframe');map.title='Map of '+name;map.loading='lazy';map.referrerPolicy='no-referrer';map.src='https://maps.google.com/maps?q='+encodeURIComponent(name+(name==='Vietnam'?'':', India'))+'&output=embed';const link=document.createElement('a');link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(name+(name==='Vietnam'?'':', India'));link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open in Google Maps ↗';mapResult.append(map,link);trips.forEach(({item,sec})=>{const b=document.createElement('button');b.type='button';b.className='btn-ghost';b.textContent=item.name+' ↗';b.onclick=()=>openTrip(item,sec);mapResult.appendChild(b);});};placesEl.appendChild(button);
+    });
+    if(!placesEl.children.length)placesEl.textContent='No mapped destinations are listed yet.';
+    document.body.appendChild(modal);modal.addEventListener('close',()=>modal.remove(),{once:true});viewCleanups.push(()=>{if(modal.open)modal.close();modal.remove();});modal.showModal();
+    return modal;
+  }
+
+  function woSetupHeroParallax(hero){
+    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||state.hero.imageFit==='contain'||state.hero.imageFit==='fill')return;
+    hero.classList.add('wo-parallax-hero');let frame=0;
+    const update=()=>{frame=0;if(!hero.isConnected)return;const r=hero.getBoundingClientRect();const max=Math.min(36,r.height*.045);hero.style.setProperty('--wo-parallax',Math.min(max,Math.max(0,-r.top*.09))+'px');};
+    const scroll=()=>{if(!frame)frame=requestAnimationFrame(update);};window.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);scroll();
+    viewCleanups.push(()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',scroll);window.removeEventListener('resize',scroll);});
+  }
+
   function buildAdventureStory(){
     const sec=document.createElement('section');
     sec.className='wo-film';sec.id='adventure-story';
@@ -563,7 +645,8 @@
       {name:'The everyday',title:'Another day. Another deadline.',line:'Same roads. Same rush. When did life become a countdown to Friday?',pos:'0% 0%'},
       {name:'The escape',title:'Switch off the noise.\nSwitch on the wonder.',line:'One road out of the city. A thousand reasons to look up.',pos:'100% 0%'},
       {name:'The discovery',title:'Out of breath.\nBack to life.',line:'A new trail, a little courage, strangers who start to feel like friends.',pos:'0% 100%'},
-      {name:'The feeling',title:'Where does your heart take you?',line:'Come back with muddy shoes, a lighter mind and stories you will tell for years.',pos:'100% 100%'}
+      {name:'Your match',title:'What kind of wanderer are you?',line:'A few answers. An adventure that fits you.',pos:'0% 100%',action:'quiz'},
+      {name:'The feeling',title:'Where does your heart take you?',line:'Come back with muddy shoes, a lighter mind and stories you will tell for years.',pos:'100% 100%',action:'explore'}
     ];
     sec.innerHTML='<div class="wo-film-intro wrap"><div><p class="kicker">A story for the restless</p><h2>There is more to life than the everyday.</h2></div><p>Scroll through a little escape, or play the journey.</p></div><div class="wo-film-track"><div class="wo-film-stage"><div class="wo-film-visual" aria-hidden="true"></div><div class="wo-film-shade"></div><div class="wo-film-top"><span>THE WANDERER OUTDOORS</span><span class="wo-film-chapter"></span></div><div class="wo-film-copy"><h3></h3><p></p><button class="wo-film-cta" hidden>Find your adventure ↗</button></div><div class="wo-film-bottom"><div class="wo-film-dots" aria-label="Story chapters"></div><div class="wo-film-controls"><button type="button" aria-label="Previous scene">←</button><button type="button" class="wo-film-play">Play story ▶</button><button type="button" aria-label="Next scene">→</button></div></div><div class="wo-film-progress"><i></i></div></div></div><p class="wo-film-credit wrap">An illustrative, AI-created visual story · Inspired by the Sahyadri outdoors.</p>';
     const track=sec.querySelector('.wo-film-track'),stage=sec.querySelector('.wo-film-stage'),visual=sec.querySelector('.wo-film-visual'),copy=sec.querySelector('.wo-film-copy'),dots=sec.querySelector('.wo-film-dots'),play=sec.querySelector('.wo-film-play'),cta=sec.querySelector('.wo-film-cta');
@@ -577,8 +660,8 @@
       i=Math.max(0,Math.min(chapters.length-1,i));if(index===i)return;index=i;
       const chapter=chapters[i];visual.querySelectorAll('.wo-film-scene').forEach((layer,j)=>layer.classList.toggle('is-current',j===i));
       dots.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
-      sec.querySelector('.wo-film-chapter').textContent=String(i+1).padStart(2,'0')+' / 04 · '+chapter.name;
-      copy.querySelector('h3').textContent=chapter.title;copy.querySelector('p').textContent=chapter.line;cta.hidden=i!==chapters.length-1;
+      sec.querySelector('.wo-film-chapter').textContent=String(i+1).padStart(2,'0')+' / '+String(chapters.length).padStart(2,'0')+' · '+chapter.name;
+      copy.querySelector('h3').textContent=chapter.title;copy.querySelector('p').textContent=chapter.line;cta.hidden=!chapter.action;cta.textContent=chapter.action==='quiz'?'Find my trip match ↗':'Find your adventure ↗';
       copy.classList.remove('wo-film-in');void copy.offsetWidth;copy.classList.add('wo-film-in');
       sec.querySelector('.wo-film-progress i').style.width=((i+1)/chapters.length*100)+'%';
     }
@@ -601,7 +684,7 @@
     sec.querySelector('[aria-label="Previous scene"]').onclick=()=>{stop();jump(index-1);};
     sec.querySelector('[aria-label="Next scene"]').onclick=()=>{stop();jump(index===chapters.length-1?0:index+1);};
     play.onclick=()=>{if(playing){stop();return;}playing=true;play.textContent='Pause ❚❚';jump(0);timer=setInterval(()=>{if(index===chapters.length-1){stop();return;}jump(index+1);},4600);};
-    cta.onclick=()=>{stop();const featured=document.getElementById('featured-adventures');if(featured)featured.scrollIntoView({behavior:reduced?'instant':'smooth'});else navigate('treks');};
+    cta.onclick=()=>{stop();if(chapters[index]?.action==='quiz'){const picker=woAdventurePicker();manualUntil=Infinity;picker.addEventListener('close',()=>{manualUntil=Date.now()+1800;},{once:true});return;}const featured=document.getElementById('featured-adventures');if(featured)featured.scrollIntoView({behavior:reduced?'instant':'smooth'});else navigate('treks');};
     viewCleanups.push(()=>{stop();cancelAnimationFrame(raf);window.removeEventListener('scroll',scroll);window.removeEventListener('resize',scroll);window.removeEventListener('wheel',interrupt);window.removeEventListener('touchstart',interrupt);});
     show(0);return sec;
   }
@@ -634,6 +717,7 @@
     const heroCtaEl = heroSec.querySelector("#heroCta");
     if(heroCtaEl) heroCtaEl.addEventListener("click", function(e){ e.preventDefault(); openConfiguredDestination(state.hero.ctaHref || "#/treks"); });
     home.appendChild(heroSec);
+    woSetupHeroParallax(heroSec);
     home.appendChild(buildAdventureStory());
 
     // Quick Category Discovery Pills
@@ -697,7 +781,7 @@
 
     // Quick Booking CTA Banner
     const ctaBanner = document.createElement('div');
-    ctaBanner.className = 'wrap';
+    ctaBanner.className = 'wrap wo-home-finale';
     ctaBanner.style.cssText = 'padding:20px 24px 60px;';
     const ctaTitle = (state.buttonLinks && state.buttonLinks.homeCTATitle) || 'Ready to explore the outdoors?';
     const ctaSubtitle = (state.buttonLinks && state.buttonLinks.homeCTASubtitle) || 'Speak directly with our instructors on WhatsApp or book your spot in under 2 minutes.';
