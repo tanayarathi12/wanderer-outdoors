@@ -2,7 +2,7 @@
 // Never persists customer PII, never writes public.bookings, never issues receipts.
 const PREVIEW_HOST = 'wo-preview.wanderer-outdoors.pages.dev';
 const PROJECT = 'https://dyrjpvthbrggzntbperd.supabase.co';
-const LEDGER = 'wo_razorpay_sandbox';
+const LEDGER_RPC = 'wo_razorpay_sandbox_rpc';
 const FIXTURE = {id:'sandbox-demo',name:'Demo adventure (test only)',payment:{pricingMode:'both',fullPrice:'1500',advancePrice:'500'}};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID = /^(?:plink|pay)_[A-Za-z0-9]{8,40}$/;
@@ -33,7 +33,7 @@ function config(env,req){
   // Restrict to the specific preview alias, even if accidentally merged.
   if(new URL(req.url).hostname!==PREVIEW_HOST||env.WO_RAZORPAY_SANDBOX!=='enabled')fail(404,'Sandbox not enabled here.');
   if(env.WO_TEST_SUPABASE_URL!==PROJECT||!/^rzp_test_[A-Za-z0-9]+$/.test(env.WO_RZP_TEST_KEY_ID||'')||
-    !env.WO_RZP_TEST_KEY_SECRET||!env.WO_RZP_TEST_WEBHOOK_SECRET||!env.WO_TEST_DB_KEY||!env.WO_TEST_ANON_KEY||
+    !env.WO_RZP_TEST_KEY_SECRET||!env.WO_RZP_TEST_WEBHOOK_SECRET||!(/^[a-f0-9]{96}$/.test(env.WO_TEST_LEDGER_TOKEN||''))||!env.WO_TEST_ANON_KEY||
     !env.WO_TESTER_EMAILS)fail(503,'Sandbox configuration incomplete.');
 }
 async function getJson(url,opts={}){
@@ -41,11 +41,11 @@ async function getJson(url,opts={}){
   if(!r.ok)fail(502,'Payment or database service unavailable.');
   return await r.json();
 }
-function dbHeaders(env,extra={}){
-  const key=env.WO_TEST_DB_KEY;
-  return {apikey:key,...(key.startsWith('sb_secret_')?{}:{authorization:'Bearer '+key}),'content-type':'application/json',...extra};
-}
-const db=(env,query,method='GET',data)=>getJson(PROJECT+'/rest/v1/'+LEDGER+'?'+query,{method,headers:dbHeaders(env,{prefer:'return=representation'}),...(data===undefined?{}:{body:JSON.stringify(data)})});
+// No production service-role key: narrowly scoped, token-checked SQL gateway.
+const db=(env,query,method='GET',data)=>getJson(PROJECT+'/rest/v1/rpc/'+LEDGER_RPC,{
+  method:'POST',headers:{apikey:env.WO_TEST_ANON_KEY,authorization:'Bearer '+env.WO_TEST_ANON_KEY,'content-type':'application/json'},
+  body:JSON.stringify({p_token:env.WO_TEST_LEDGER_TOKEN,p_method:method,p_query:Object.fromEntries(new URLSearchParams(query)),p_data:data??null})
+});
 const eq=(k,v)=>k+'=eq.'+encodeURIComponent(v);
 const read=(env,k,v)=>db(env,'select='+SELECT+'&'+eq(k,v)+'&limit=1').then(x=>x[0]);
 const update=(env,ref,filters,data)=>db(env,'select='+SELECT+'&'+eq('ref',ref)+'&'+filters,'PATCH',{...data,updated_at:new Date().toISOString()});
