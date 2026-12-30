@@ -29,11 +29,20 @@ export function quote(item,count,plan){
   return {total_paise:total,due_paise:due,plan,participants:count,currency:'INR'};
 }
 function safeUrl(raw){try{const u=new URL(raw);return u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+// Accept harmless copy/paste whitespace; never accept a live key or expose the value.
+const testKeyId=env=>String(env.WO_RZP_TEST_KEY_ID||'').trim();
+function keyFormatStatus(env){
+  const id=testKeyId(env);
+  if(!id)return 'missing or empty';
+  if(!id.startsWith('rzp_test_'))return 'test prefix is not present';
+  if(id==='rzp_test_')return 'key suffix is missing';
+  return 'unexpected character in the key ID';
+}
 function config(env,req){
   if(new URL(req.url).hostname!==PREVIEW_HOST||env.WO_RAZORPAY_SANDBOX!=='enabled')fail(404,'Sandbox not enabled here.');
   const checks={
     WO_TEST_SUPABASE_URL:env.WO_TEST_SUPABASE_URL===PROJECT,
-    WO_RZP_TEST_KEY_ID:/^rzp_test_[A-Za-z0-9]+$/.test(env.WO_RZP_TEST_KEY_ID||''),
+    WO_RZP_TEST_KEY_ID:/^rzp_test_[A-Za-z0-9_-]{1,128}$/.test(testKeyId(env)),
     WO_RZP_TEST_KEY_SECRET:!!env.WO_RZP_TEST_KEY_SECRET,
     WO_RZP_TEST_WEBHOOK_SECRET:!!env.WO_RZP_TEST_WEBHOOK_SECRET,
     WO_TEST_LEDGER_TOKEN:/^[a-f0-9]{96}$/.test(env.WO_TEST_LEDGER_TOKEN||''),
@@ -66,7 +75,7 @@ async function auth(env,req){
   return user.id;
 }
 async function rp(env,path,method='GET',body){
-  return getJson('https://api.razorpay.com/v1/'+path,{method,headers:{authorization:'Basic '+btoa(env.WO_RZP_TEST_KEY_ID+':'+env.WO_RZP_TEST_KEY_SECRET),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  return getJson('https://api.razorpay.com/v1/'+path,{method,headers:{authorization:'Basic '+btoa(testKeyId(env)+':'+env.WO_RZP_TEST_KEY_SECRET),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
 }
 async function catalogue(env){
   const rows=await getJson(PROJECT+'/rest/v1/site_content?select=data&id=eq.main&limit=1',{headers:{apikey:env.WO_TEST_ANON_KEY,authorization:'Bearer '+env.WO_TEST_ANON_KEY}});
@@ -180,7 +189,7 @@ export async function onRequest({request,env}){
          request.headers.get('origin')==='https://'+PREVIEW_HOST&&
          !issues.includes('WO_TEST_ANON_KEY')&&!issues.includes('WO_TESTER_EMAILS')){
         await auth(env,request);
-        fail(503,'Check preview variable(s): '+issues.join(', ')+'. No secret values displayed.');
+        fail(503,'Check preview variable(s): '+issues.join(', ')+(issues.includes('WO_RZP_TEST_KEY_ID')?' ('+keyFormatStatus(env)+')':'')+'. No secret values displayed.');
       }
       fail(503,'Sandbox configuration incomplete.');
     }
