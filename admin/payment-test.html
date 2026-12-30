@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Payment Testing — Wanderer Control Room</title>
+<link rel="stylesheet" href="/admin/assets/css/admin.css">
+<style>
+body{margin:0;background:#101b15;color:#edece5;font-family:system-ui,sans-serif}
+main{max-width:850px;padding:28px 18px 80px;margin:auto}
+h1,h2{color:#f4f3eb} .banner{background:#453519;padding:14px;border:1px solid #8c7044;border-radius:8px}
+form,.ledger{background:#1b2a21;border:1px solid #375042;border-radius:12px;padding:20px;margin:20px 0}
+label{display:block;margin:10px 0 5px;font-size:14px} select,input,button{font:inherit;max-width:100%;padding:10px 12px;border:1px solid #54705f;border-radius:7px;background:#132119;color:#f5f4ed}
+select,input{width:100%;box-sizing:border-box} button{cursor:pointer} button:disabled{opacity:.55;cursor:not-allowed} a{color:#a9e2bb}
+.action{background:#2d6746;font-weight:700;margin-top:12px}
+#status{white-space:pre-wrap;overflow-wrap:anywhere} #records{display:grid;gap:10px}
+.record{padding:14px;border:1px solid #456252;border-radius:8px;overflow-wrap:anywhere}
+.record p{margin:8px 0}.record a{display:inline-block;margin-right:12px}
+</style>
+</head>
+<body>
+<main>
+<a href="/admin/">← Control Room</a>
+<h1>Razorpay payment testing</h1>
+<p class="banner"><strong>TEST MODE ONLY.</strong> No real money, bookings, receipts or customer emails. Use only Razorpay's dummy payment details.</p>
+<p id="status" role="status" aria-live="polite">Checking your Control Room session…</p>
+<form id="paymentForm" hidden>
+<label for="trip">Adventure</label><select id="trip"></select>
+<label for="plan">Payment option</label><select id="plan"></select>
+<label for="people">Participants</label><input id="people" type="number" min="1" max="100" value="1" required>
+<p id="quote"></p><button class="action" id="create" type="submit">Create test payment link</button>
+</form>
+<section class="ledger" id="ledger" hidden>
+<h2>Test payment records</h2>
+<p>Only your own sandbox records. A paid status is displayed only after server-side verification. Failed attempts may leave a link pending until retry or expiry.</p>
+<button id="reload" type="button">Refresh records</button>
+<div id="records"></div>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/backend.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id),status=$('status'),form=$('paymentForm'),ledger=$('ledger'),create=$('create'),trip=$('trip'),plan=$('plan'),people=$('people');
+  const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(n)/100);
+  let items=[], busy=false, draftRef=null;
+  // The callback is only a navigation hint, never accepted as proof of payment.
+  if(location.search)history.replaceState(null,'',location.pathname);
+  const message=s=>{status.textContent=s;};
+  async function api(action,args={}){
+    const session=await Backend.getSession();
+    if(!session?.access_token)throw new Error('Sign in to Control Room first.');
+    const r=await fetch('/api/razorpay-test',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},body:JSON.stringify({action,...args}),cache:'no-store',redirect:'error'});
+    const data=await r.json().catch(()=>null);
+    if(!r.ok||!data)throw new Error(data?.error||'The sandbox is not configured.');
+    return data;
+  }
+  function option(s,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;s.append(o);}
+  function refreshPlan(){
+    plan.replaceChildren();
+    const i=items.find(x=>x.id===trip.value);
+    (i?.plans||[]).forEach(p=>option(plan,p.plan,p.plan==='advance'?'Advance payment':'Full payment'));
+    updateQuote();
+  }
+  function updateQuote(){
+    const p=items.find(x=>x.id===trip.value)?.plans.find(x=>x.plan===plan.value);
+    const k=Number(people.value);
+    $('quote').textContent=p&&Number.isInteger(k)&&k>0&&k<=100?'Total '+money(p.total_paise*k)+' • Due now '+money(p.due_paise*k)+' • Balance '+money((p.total_paise-p.due_paise)*k):'Select a configured payment option and participant count.';
+    create.disabled=busy||!p||!Number.isInteger(k)||k<1||k>100||p.total_paise*k>50000000;
+  }
+  function para(el,s){const p=document.createElement('p');p.textContent=s;el.append(p);}
+  async function load(){
+    const {records}=await api('list');
+    const container=$('records');container.replaceChildren();
+    if(!records.length)para(container,'No test payments yet.');
+    records.forEach(r=>{
+      const box=document.createElement('article');box.className='record';
+      const label=document.createElement('strong');label.textContent=r.trip_title+' — '+r.status.toUpperCase().replaceAll('_',' ');box.append(label);
+      para(box,'TEST • '+r.ref);
+      para(box,r.participants+' participant(s) • '+r.plan+' • Due '+money(r.due_paise)+' • Captured '+money(r.captured_paise)+' • Balance '+money(r.total_paise-r.captured_paise)+' • Refunded '+money(r.refunded_paise));
+      if(r.payment_id)para(box,'Payment ID: '+r.payment_id);
+      if(r.status==='pending'&&r.checkout_url){
+        try{const u=new URL(r.checkout_url);if(u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password){const link=document.createElement('a');link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open test checkout ↗';box.append(link);}}catch{}
+      }
+      if(r.link_id){const b=document.createElement('button');b.type='button';b.textContent='Verify payment status';b.onclick=async()=>{b.disabled=true;try{await api('refresh',{ref:r.ref});await load();message('Status checked with Razorpay.');}catch(e){message(e.message);}finally{b.disabled=false;}};box.append(b);}
+      container.append(box);
+    });
+  }
+  trip.onchange=refreshPlan;plan.onchange=updateQuote;people.oninput=updateQuote;
+  $('reload').onclick=()=>load().catch(e=>message(e.message));
+  form.onsubmit=async e=>{
+    e.preventDefault();if(create.disabled||busy)return;
+    busy=true;updateQuote();
+    // Keep the same request identifier on an uncertain network response; no automatic second link.
+    draftRef ||= crypto.randomUUID();
+    try{const {record}=await api('create',{ref:draftRef,trip_id:trip.value,participants:Number(people.value),plan:plan.value});
+      message('Test record: '+record.status+'. Open checkout from the list below.');draftRef=null;await load();
+    }catch(err){message(err.message+' Refresh records before attempting another test.');}
+    finally{busy=false;updateQuote();}
+  };
+  async function init(){
+    if(location.hostname!=='wo-preview.wanderer-outdoors.pages.dev'){message('This screen is disabled outside WO-preview.');return;}
+    try{const data=await api('catalogue');items=data.items.filter(i=>i.plans.length);items.forEach(i=>option(trip,i.id,i.name));refreshPlan();await load();form.hidden=false;ledger.hidden=false;message('Sandbox ready. All transactions here are test records.');}
+    catch(e){message(e.message);}
+  }
+  init();
+})();
+
+</script>
+</main>
+</body></html>
