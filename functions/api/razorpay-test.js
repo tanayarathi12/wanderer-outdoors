@@ -30,11 +30,17 @@ export function quote(item,count,plan){
 }
 function safeUrl(raw){try{const u=new URL(raw);return u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 function config(env,req){
-  // Restrict to the specific preview alias, even if accidentally merged.
   if(new URL(req.url).hostname!==PREVIEW_HOST||env.WO_RAZORPAY_SANDBOX!=='enabled')fail(404,'Sandbox not enabled here.');
-  if(env.WO_TEST_SUPABASE_URL!==PROJECT||!/^rzp_test_[A-Za-z0-9]+$/.test(env.WO_RZP_TEST_KEY_ID||'')||
-    !env.WO_RZP_TEST_KEY_SECRET||!env.WO_RZP_TEST_WEBHOOK_SECRET||!(/^[a-f0-9]{96}$/.test(env.WO_TEST_LEDGER_TOKEN||''))||!env.WO_TEST_ANON_KEY||
-    !env.WO_TESTER_EMAILS)fail(503,'Sandbox configuration incomplete.');
+  const checks={
+    WO_TEST_SUPABASE_URL:env.WO_TEST_SUPABASE_URL===PROJECT,
+    WO_RZP_TEST_KEY_ID:/^rzp_test_[A-Za-z0-9]+$/.test(env.WO_RZP_TEST_KEY_ID||''),
+    WO_RZP_TEST_KEY_SECRET:!!env.WO_RZP_TEST_KEY_SECRET,
+    WO_RZP_TEST_WEBHOOK_SECRET:!!env.WO_RZP_TEST_WEBHOOK_SECRET,
+    WO_TEST_LEDGER_TOKEN:/^[a-f0-9]{96}$/.test(env.WO_TEST_LEDGER_TOKEN||''),
+    WO_TEST_ANON_KEY:!!env.WO_TEST_ANON_KEY,
+    WO_TESTER_EMAILS:!!env.WO_TESTER_EMAILS
+  };
+  return Object.keys(checks).filter(k=>!checks[k]);
 }
 async function getJson(url,opts={}){
   const r=await fetch(url,{...opts,redirect:'error',signal:AbortSignal.timeout(12000)});
@@ -166,7 +172,18 @@ async function webhook(env,req){
 }
 export async function onRequest({request,env}){
   try{
-    config(env,request);
+    const issues=config(env,request);
+    if(issues.length){
+      // Diagnostics are names only and only for verified, explicitly authorized testers.
+      // Public callers and webhooks never receive configuration details.
+      if(request.method==='POST'&&new URL(request.url).searchParams.get('webhook')!=='1'&&
+         request.headers.get('origin')==='https://'+PREVIEW_HOST&&
+         !issues.includes('WO_TEST_ANON_KEY')&&!issues.includes('WO_TESTER_EMAILS')){
+        await auth(env,request);
+        fail(503,'Check preview variable(s): '+issues.join(', ')+'. No secret values displayed.');
+      }
+      fail(503,'Sandbox configuration incomplete.');
+    }
     if(request.method!=='POST')fail(405,'POST required.');
     if(new URL(request.url).searchParams.get('webhook')==='1')return await webhook(env,request);
     if(request.headers.get('origin')!=='https://'+PREVIEW_HOST)fail(403,'Invalid origin.');
