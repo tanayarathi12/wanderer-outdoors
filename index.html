@@ -372,5 +372,144 @@
 <script src="assets/js/backend.js?v=20261229_preview1"></script>
 <script src="assets/js/defaults.js?v=20261229_preview1"></script>
 <script src="app.js?v=20261229_preview1"></script>
+<script>
+/* Customer-form Razorpay trial. Disabled everywhere except the named preview.
+   No real bookings, contact data, emails or receipts are sent or saved. */
+(() => {
+  'use strict';
+  if (location.hostname !== 'wo-preview.wanderer-outdoors.pages.dev') return;
+  const KEY = 'wo.preview.customer-payment.ref';
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const query = new URLSearchParams(location.search);
+  let returned = query.get('wo_payment_return') === '1';
+  let ref = returned ? query.get('razorpay_payment_link_reference_id') : null;
+  try { if (!uuid.test(ref || '')) ref = sessionStorage.getItem(KEY); } catch {}
+  if (!uuid.test(ref || '')) ref = null;
+  if (returned) {
+    history.replaceState(null, '', location.pathname + '#/booking');
+    // Existing site router listens for hash changes.
+    window.dispatchEvent(new Event('hashchange'));
+  }
+  const remember = value => { ref = value; try { if(value) sessionStorage.setItem(KEY,value); else sessionStorage.removeItem(KEY); } catch {} };
+  const money = n => new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(n)/100);
+  async function api(action,args={}) {
+    const session = await window.Backend.getSession();
+    if (!session?.access_token) throw new Error('Sign in to the preview Control Room, then return here to test as a customer.');
+    const response = await fetch('/api/razorpay-test',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({action,...args}),cache:'no-store',redirect:'error'});
+    const data = await response.json().catch(()=>null);
+    if (!response.ok || !data) throw new Error(data?.error || 'Test payment service unavailable.');
+    return data;
+  }
+  function node(tag, text, classes) {
+    const el=document.createElement(tag); if(text)el.textContent=text; if(classes)el.className=classes; return el;
+  }
+  function option(select,value,text){ const o=node('option',text);o.value=value;select.append(o); }
+  const style=node('style');
+  style.textContent='#bookingForm.wo-rzp-preview #payBlock,#bookingForm.wo-rzp-preview #woPricePlan,#bookingForm.wo-rzp-preview #woBookingSummary,#bookingForm.wo-rzp-preview #woPaymentNotice,#bookingForm.wo-rzp-preview #confirmBookingBtn{display:none!important}.wo-rzp-box{grid-column:1/-1;min-width:0;border:1px solid var(--line,#ccd2ca);padding:18px;border-radius:14px;overflow-wrap:anywhere}.wo-rzp-box p{margin:8px 0}.wo-rzp-box button,.wo-rzp-box a{margin:8px 8px 0 0;white-space:normal}.wo-rzp-box select{width:100%;max-width:100%;margin:6px 0 12px}';
+  document.head.append(style);
+  const mounted = new WeakSet();
+  function mount(form) {
+    if(mounted.has(form))return;mounted.add(form);form.classList.add('wo-rzp-preview');
+    const get=id=>form.querySelector('#'+id),type=get('bkType'),pkg=get('bkPkg'),people=get('bkPeople');
+    if(!type||!pkg||!people)return;
+    const box=node('section',null,'wo-rzp-box');box.setAttribute('aria-label','Razorpay test payment');
+    const title=node('h3','Secure online payment — TEST MODE');
+    const note=node('p','Use fictional details only. No real money, seat reservation, customer record, email or receipt will be created.');
+    const fill=node('button','Fill sample details','btn-ghost mini');fill.type='button';
+    const label=node('label','Payment option');label.htmlFor='woRzpPlan';
+    const plan=node('select');plan.id='woRzpPlan';
+    const quote=node('p','Loading available payment options…');quote.setAttribute('aria-live','polite');
+    const button=node('button','Continue to Razorpay (test)','submit-btn');button.type='submit';button.disabled=true;
+    const status=node('p');status.setAttribute('role','status');
+    const result=node('div');result.setAttribute('aria-live','polite');
+    box.append(title,note,fill,label,plan,quote,button,status,result);
+    form.querySelector('.booking-actions')?.before(box);
+    let items=[],busy=false,record=null;
+    const setStatus=s=>status.textContent=s;
+    const demoOption=()=>{if(![...type.options].some(o=>o.value==='wo-demo'))option(type,'wo-demo','Demo adventure (test only)');};
+    demoOption();
+    function updatePlans(){
+      const previous=plan.value;plan.replaceChildren();
+      const item=items.find(i=>i.id===pkg.value);
+      (item?.plans||[]).forEach(p=>option(plan,p.plan,p.plan==='full'?'Full payment':'Advance payment'));
+      if([...plan.options].some(o=>o.value===previous))plan.value=previous;
+      update();
+    }
+    function update(){
+      const item=items.find(i=>i.id===pkg.value),p=item?.plans.find(x=>x.plan===plan.value),n=Number(people.value);
+      const valid=!!p&&Number.isInteger(n)&&n>=1&&n<=100&&p.total_paise*n<=50000000;
+      quote.textContent=valid?'Total '+money(p.total_paise*n)+' · Pay now '+money(p.due_paise*n)+' · Balance '+money((p.total_paise-p.due_paise)*n):pkg.value&&items.length?'This trip has no configured test payment option, or the participant count is invalid. Use the demo adventure to test.':'Select an adventure and participant count.';
+      button.disabled=busy||!!ref||!valid;
+    }
+    function demo(){
+      if(type.value==='wo-demo'){
+        pkg.replaceChildren();option(pkg,'sandbox-demo','Demo adventure (test only)');
+        pkg.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      updatePlans();
+    }
+    type.addEventListener('change',demo);
+    pkg.addEventListener('change',updatePlans);
+    plan.addEventListener('change',update);people.addEventListener('input',update);
+    fill.onclick=()=>{
+      get('bkName').value='Demo Traveller';get('bkAge').value='25';get('bkEmail').value='demo@example.invalid';get('bkPhone').value='9000090000';
+      people.value='1';type.value='wo-demo';type.dispatchEvent(new Event('change',{bubbles:true}));
+      const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);
+      get('bkDate').value=[tomorrow.getFullYear(),String(tomorrow.getMonth()+1).padStart(2,'0'),String(tomorrow.getDate()).padStart(2,'0')].join('-');update();
+    };
+    function render(r){
+      record=r;result.replaceChildren();
+      if(!r){update();return;}
+      remember(r.ref);
+      const paid=r.status==='paid';
+      const paymentLabel=paid?(r.plan==='advance'?'Advance payment verified':'Full payment verified'):r.status==='pending'?'Payment pending — not confirmed':r.status==='creation_uncertain'?'Link creation needs reconciliation':r.status.replaceAll('_',' ');
+      result.append(node('h4',paymentLabel),node('p','TEST ONLY · '+r.trip_title),node('p','Total '+money(r.total_paise)+' · Captured '+money(r.captured_paise)+' · Balance '+money(r.total_paise-r.captured_paise+r.refunded_paise)+' · Refunded '+money(r.refunded_paise)),node('p','Reference: '+r.ref),node('p','This is a test payment, not a confirmed trip booking.'));
+      if(r.status==='pending'&&r.checkout_url){
+        try{const u=new URL(r.checkout_url);if(u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password){const link=node('a','Open Razorpay test checkout','btn-ghost');link.href=u.href;link.rel='noreferrer';result.append(link);}}catch{}
+      }
+      const refresh=node('button','Check payment status','btn-ghost mini');refresh.type='button';refresh.onclick=()=>check();result.append(refresh);
+      if(['paid','expired','cancelled','refunded','partially_refunded'].includes(r.status)){
+        const next=node('button','Start another test','btn-ghost mini');next.type='button';next.onclick=()=>{remember(null);record=null;result.replaceChildren();setStatus('');update();};result.append(next);
+      }
+      update();
+    }
+    async function check(){
+      if(!ref||busy)return;
+      busy=true;update();
+      try{const {record:r}=await api('refresh',{ref});render(r);setStatus('Status checked securely with Razorpay.');}
+      catch(e){setStatus(e.message+' Keep this reference; do not create another link until checked.');}
+      finally{busy=false;update();}
+    }
+    // Capture before the legacy form submission handler.
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();e.stopImmediatePropagation();
+      if(button.disabled||busy||ref)return;
+      const n=Number(people.value), age=Number(get('bkAge').value), name=get('bkName').value.trim(),email=get('bkEmail').value.trim(),phone=get('bkPhone').value.replace(/\D/g,'');
+      const batch=get('bkBatch'),date=get('bkDate');
+      const chosenBatch=batch&&batch.style.display!=='none'&&batch.value&&batch.value!=='__custom__';
+      const chosenDate=date?.value&&new Date(date.value+'T23:59:59')>=new Date();
+      if(name.length<2||!Number.isInteger(age)||age<1||age>120||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone.length<10||phone.length>15||(!chosenBatch&&!chosenDate)){setStatus('Complete the sample name, age, email, phone and date before paying.');return;}
+      busy=true;remember(crypto.randomUUID());update();setStatus('Creating a test payment link…');
+      try{
+        // Deliberately exclude every contact field. Price is looked up by the server.
+        const {record:r}=await api('create',{ref,trip_id:pkg.value,participants:n,plan:plan.value,flow:'booking'});
+        render(r);setStatus('Test link ready. Continue using the Razorpay checkout below.');
+      }catch(err){setStatus(err.message+' Keep this reference and check payment status before retrying.');const b=node('button','Check existing reference','btn-ghost mini');b.type='button';b.onclick=check;result.replaceChildren(b);}
+      finally{busy=false;update();}
+    },true);
+    async function init(){
+      try{const data=await api('catalogue');items=data.items;demoOption();updatePlans();if(ref)await check();}
+      catch(e){setStatus(e.message);button.disabled=true;}
+    }
+    init();
+    window.addEventListener('pageshow',()=>{if(form.isConnected&&ref)check();});
+    document.addEventListener('visibilitychange',()=>{if(form.isConnected&&ref&&!document.hidden)check();});
+  }
+  function scan(){document.querySelectorAll('#bookingForm').forEach(mount);}
+  new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});
+  scan();
+})();
+
+</script>
 </body>
 </html>
