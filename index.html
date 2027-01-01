@@ -511,5 +511,98 @@
 })();
 
 </script>
+<script>
+/* Live only. Existing manual booking remains for trips without online pricing. */
+(() => {
+ 'use strict';
+ if(location.hostname!=='www.wandereroutdoors.in')return;
+ const KEY='wo.live.checkout.v1';
+ const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(n)/100);
+ let saved=null;try{saved=JSON.parse(sessionStorage.getItem(KEY)||'null');}catch{}
+ const keep=value=>{saved=value;try{if(value)sessionStorage.setItem(KEY,JSON.stringify(value));else sessionStorage.removeItem(KEY);}catch{}};
+ const el=(tag,txt,cls)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;if(cls)x.className=cls;return x;};
+ const option=(s,v,t)=>{const o=el('option',t);o.value=v;s.append(o);};
+ async function api(action,data={}){
+  const r=await fetch('/api/razorpay-live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data}),cache:'no-store',redirect:'error'});
+  const v=await r.json().catch(()=>null);if(!r.ok||!v){const err=new Error(v?.error||'Online payment is temporarily unavailable.');err.status=r.status;throw err;}return v;
+ }
+ const style=el('style');style.textContent='.wo-live-checkout{grid-column:1/-1;min-width:0;padding:18px;border:1px solid var(--line,#ccd2ca);border-radius:14px;overflow-wrap:anywhere}.wo-live-checkout[hidden],.wo-live-checkout [hidden]{display:none!important}.wo-live-checkout p{margin:8px 0}.wo-live-checkout select{width:100%;margin:6px 0 12px}.wo-live-checkout button,.wo-live-checkout a{margin:8px 8px 0 0}.wo-live-active #payBlock,.wo-live-active #woPricePlan,.wo-live-active #woBookingSummary,.wo-live-active #woPaymentNotice,.wo-live-active #confirmBookingBtn{display:none!important}';
+ document.head.append(style);
+ const mounted=new WeakSet();
+ function mount(form){
+  if(mounted.has(form))return;
+  const get=id=>form.querySelector('#'+id),pkg=get('bkPkg'),type=get('bkType'),people=get('bkPeople');if(!pkg||!people||!type)return;
+  mounted.add(form);
+  const box=el('section',null,'wo-live-checkout');box.hidden=true;box.setAttribute('aria-label','Secure online payment');
+  const heading=el('h3','Pay securely with Razorpay'),planLabel=el('label','Payment option'),plan=el('select');plan.id='woLivePlan';planLabel.htmlFor=plan.id;
+  const batchLabel=el('label','Available departure'),batch=el('select');batch.id='woLiveBatch';batchLabel.htmlFor=batch.id;
+  const summary=el('p');summary.setAttribute('aria-live','polite');const terms=el('label');const consent=el('input');consent.type='checkbox';terms.append(consent,document.createTextNode(' I am an adult booking for myself, or the parent/guardian booking on behalf of the traveller. I understand payment is not a seat confirmation.'));
+  const go=el('button','Continue to secure payment','submit-btn');go.type='submit';go.disabled=true;
+  const status=el('p');status.setAttribute('role','status');const result=el('div');result.setAttribute('aria-live','polite');
+  box.append(heading,batchLabel,batch,planLabel,plan,summary,terms,go,status,result);
+  form.querySelector('.booking-actions')?.before(box);
+  const controls=[heading,batchLabel,batch,planLabel,plan,summary,terms,go];
+  let list=[],ready=false,busy=false,record=null;
+  function set(s){status.textContent=s;}
+  function selected(){return list.find(i=>i.id===pkg.value);}
+  function quote(){const p=selected()?.plans.find(p=>p.plan===plan.value),n=Number(people.value);return p&&Number.isInteger(n)&&n>=1&&n<=100&&p.total_paise*n<=50000000?{total:p.total_paise*n,due:p.due_paise*n,n}:null;}
+  function update(){
+   const item=selected(),q=quote();
+   const active=!!item||!!saved;
+   box.hidden=!active;form.classList.toggle('wo-live-active',active);
+   // Hide original selectable date for online payments; only server-validated published departure is accepted.
+   const dateField=get('bookingDateFieldWrap');if(dateField)dateField.style.display=active?'none':'';
+   controls.forEach(c=>c.hidden=!!saved);
+   summary.textContent=q?'Total '+money(q.total)+' · Pay now '+money(q.due)+' · Remaining '+money(q.total-q.due):'Select a valid participant count and payment option.';
+   go.disabled=!ready||busy||!!saved||!item||!q||!batch.value||!consent.checked;
+  }
+  function choices(){
+   const item=selected(),oldPlan=plan.value,oldBatch=batch.value;
+   plan.replaceChildren();batch.replaceChildren();
+   (item?.plans||[]).forEach(p=>option(plan,p.plan,p.plan==='full'?'Full payment':'Advance payment'));
+   (item?.batches||[]).forEach(b=>option(batch,b,b));
+   if([...plan.options].some(o=>o.value===oldPlan))plan.value=oldPlan;
+   const inherited=get('bkBatch')?.value; if([...batch.options].some(o=>o.value===inherited))batch.value=inherited;else if([...batch.options].some(o=>o.value===oldBatch))batch.value=oldBatch;
+   update();
+  }
+  function render(r){
+   record=r;result.replaceChildren();if(!r){update();return;}
+   const statusLabel=r.status==='paid'?(r.plan==='advance'?'Advance payment verified':'Full payment verified'):r.status==='pending'?'Payment pending — not confirmed':r.status==='creation_uncertain'||r.status==='creating'?'Booking needs payment review':r.status.replaceAll('_',' ');
+   result.append(el('h3',statusLabel),el('p','Booking reference: '+r.booking_ref),el('p','Total '+money(r.total_paise)+' · Received '+money(r.captured_paise)+' · Refunded '+money(r.refunded_paise)+' · Balance '+money(r.total_paise-r.captured_paise+r.refunded_paise)),el('p','Payment confirmation does not guarantee a seat. Please retain this reference.'));
+   if(r.status==='pending'&&r.checkout_url){try{const u=new URL(r.checkout_url);if(u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password){const link=el('a','Open Razorpay checkout','btn-primary');link.href=u.href;link.rel='noreferrer';result.append(link);}}catch{}}
+   const refresh=el('button','Check payment status','btn-ghost');refresh.type='button';refresh.onclick=check;result.append(refresh);
+   if(['paid','expired','cancelled','refunded','partially_refunded'].includes(r.status)){
+    const another=el('button','Start another booking','btn-ghost');another.type='button';another.onclick=()=>{keep(null);result.replaceChildren();set('');update();};result.append(another);
+   }
+   update();
+  }
+  async function check(){
+   if(!saved||busy)return;busy=true;update();
+   try{const {record:r}=await api('status',saved);render(r);set('Payment status checked securely.');}
+   catch(e){set(e.message+' Do not make a duplicate payment. Contact Wanderer with reference '+saved.ref+'.');}
+   finally{busy=false;update();}
+  }
+  type.addEventListener('change',choices);pkg.addEventListener('change',choices);people.addEventListener('input',update);batch.addEventListener('change',update);plan.addEventListener('change',update);consent.addEventListener('change',update);
+  form.addEventListener('submit',async e=>{
+   if(!selected()&&!saved)return; // Preserve non-gateway legacy form.
+   e.preventDefault();e.stopImmediatePropagation();
+   if(go.disabled||busy||saved)return;
+   const q=quote(),name=get('bkName').value.trim(),age=Number(get('bkAge').value),email=get('bkEmail').value.trim(),phone=get('bkPhone').value.trim(),notes=get('bkNotes').value;
+   if(name.length<2||!Number.isInteger(age)||age<1||age>120||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||phone.replace(/\D/g,'').length<10){set('Enter a valid name, age, email and mobile number.');return;}
+   busy=true;const access=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');keep({ref:crypto.randomUUID(),access});update();set('Creating your booking and secure payment link…');
+   try{const {record:r}=await api('create',{...saved,trip_id:pkg.value,batch:batch.value,plan:plan.value,participants:q.n,expected_paise:q.due,expected_total:q.total,name,age,email,phone,notes,guardian:consent.checked});
+    render(r);set('Booking request recorded. Opening Razorpay…');if(r.status==='pending'&&r.checkout_url){const u=new URL(r.checkout_url);if(u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password)location.assign(u.href);} }
+   catch(err){if([400,409].includes(err.status)){keep(null);set(err.message);return;}set(err.message+' Reference: '+saved.ref+'. Do not pay again before checking.');const retry=el('button','Check existing booking','btn-ghost');retry.type='button';retry.onclick=check;result.replaceChildren(retry);}
+   finally{busy=false;update();}
+  },true);
+  api('catalogue').then(v=>{list=v.enabled?v.items:[];ready=v.enabled;choices();if(saved)check();}).catch(e=>{if(saved){update();set(e.message);}});
+  update();
+  document.addEventListener('visibilitychange',()=>{if(form.isConnected&&saved&&!document.hidden)check();});
+ }
+ function scan(){document.querySelectorAll('#bookingForm').forEach(mount);}
+ new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});scan();
+})();
+
+</script>
 </body>
 </html>
