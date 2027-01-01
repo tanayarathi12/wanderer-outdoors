@@ -16,6 +16,9 @@
   var URL = cfg.url || "";
   var ANON = cfg.anon || "";
   var client = null;
+  // Preview copies may read public content, but must never write to production.
+  var previewOnly = typeof location !== "undefined" && location.hostname.endsWith(".pages.dev");
+  function previewBlocked() { return {ok:false,error:"Preview only — live writes are disabled."}; }
 
   function configured() {
     return (
@@ -62,6 +65,7 @@
   }
 
   async function saveContent(state) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "not-configured" };
     init();
     if (!client) return { ok: false, error: "supabase-unavailable" };
@@ -111,27 +115,37 @@
 
   /* -------------------- bookings -------------------- */
   async function submitBooking(b) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "Supabase is not configured." };
     init();
     if (!client) return { ok: false, error: "Supabase client could not start." };
 
     var ref = b.ref || b.booking_id || generateRef();
-    var rawDate = b.travel_date || b.trip_date || b.date || "";
-    var parsed = rawDate ? new Date(rawDate) : null;
-    var travelDate = parsed && !isNaN(parsed.getTime())
-      ? parsed.getFullYear() + "-" + String(parsed.getMonth() + 1).padStart(2, "0") + "-" + String(parsed.getDate()).padStart(2, "0")
-      : (rawDate ? String(rawDate) : null);
-
+    // Batch labels are display text, not SQL dates. Preserve the exact batch
+    // separately; derive a start date only when the text supplies an explicit year.
+    var rawDate = String(b.travel_date || b.trip_date || "");
+    var travelDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+    if (!travelDate && b.batch) {
+      var m = String(b.batch).match(/(?:^|[: ]+)(\d{1,2})(?:st|nd|rd|th)?(?:\s*[-–—]\s*\d{1,2})?\s+([A-Za-z]{3,9})\s+(\d{4})\b/i);
+      var month = m && ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(m[2].slice(0,3).toLowerCase());
+      if (m && month >= 0) {
+        var day = Number(m[1]), year = Number(m[3]), d = new Date(Date.UTC(year,month,day));
+        if (d.getUTCDate() === day && d.getUTCMonth() === month) travelDate = d.toISOString().slice(0,10);
+      }
+    }
+    var safeMeta = function(v) { return String(v == null ? "" : v).replace(/\|/g, " / ").replace(/[\r\n]+/g, " ").trim(); };
     var meta = [];
-    var notes = String(b.notes || b.special_req || "").trim();
-    if (b.payment) meta.push("Payment: " + b.payment);
-    if (b.amount != null && b.amount !== "") meta.push("Amount: " + b.amount);
-    if (b.txn_ref) meta.push("Transaction reference: " + b.txn_ref);
-    if (b.receipt_token) meta.push("ReceiptToken: " + b.receipt_token);
-    var specialReq = [notes].concat(meta).filter(Boolean).join(" | ");
-    var status = String(b.status || b.booking_status || "new").toLowerCase();
-    if (["new", "contacted", "confirmed", "cancelled"].indexOf(status) === -1) status = "new";
-
+    if (b.payment) meta.push("Payment: " + safeMeta(b.payment));
+    if (b.amount != null && b.amount !== "") meta.push("Amount: " + safeMeta(b.amount));
+    if (b.txn_ref) meta.push("Transaction reference: " + safeMeta(b.txn_ref));
+    if (b.receipt_token && /^[a-f0-9]{48}$/i.test(b.receipt_token)) meta.push("ReceiptToken: " + b.receipt_token);
+    if (b.batch) meta.push("Batch: " + safeMeta(b.batch));
+    if (b.package_id) meta.push("PackageID: " + safeMeta(b.package_id));
+    var notes = safeMeta(b.notes || b.special_req || "").replace(/ReceiptToken\s*:/gi,"Receipt token:");
+    if (notes) meta.push("Notes: " + notes);
+    var specialReq = meta.join(" | ");
+    // Public submissions can never declare themselves confirmed or paid.
+    var status = "new";
     // Exact columns/types from the connected public.bookings table.
     var row = {
       ref: String(ref),
@@ -146,7 +160,7 @@
       travel_date: travelDate,
       people: b.people == null || b.people === "" ? "1" : String(b.people),
       special_req: specialReq || null,
-      payment_status: String(b.payment_status || "pending"),
+      payment_status: String(b.payment_status || "").toLowerCase() === "verification required" ? "Verification Required" : "Pending",
       status: status,
       source: String(b.source || "web")
     };
@@ -154,7 +168,11 @@
 
     var result = await client.from("bookings").insert([row]);
     if (result.error) {
-      console.error("[Backend] submitBooking failed:", result.error.message, result.error);
+      if (result.error.code === "23505" && b.receipt_token) {
+        var existing = await getBookingByToken(b.receipt_token);
+        if (existing && existing.ref === ref) return {ok:true,ref:ref,token:b.receipt_token};
+      }
+      console.error("[Backend] submitBooking failed:", result.error.code || "unknown");
       return { ok: false, error: result.error.message };
     }
     return { ok: true, ref: ref, token: b.receipt_token || null };
@@ -170,50 +188,16 @@
     init();
     if (!client) return null;
     try {
-      // First try the RPC function (added by migration_receipts_payments_v2.sql).
-      var r = await client.rpc("get_booking_by_token", { p_token: String(token) });
-      if (!r.error && r.data && Array.isArray(r.data) && r.data.length > 0) {
-        return r.data[0];
+      // Token lookup is scoped by the server RPC; never query the entire
+      // bookings table for a visitor or build a raw PostgREST expression.
+      if (/^[a-f0-9]{48}$/i.test(String(token))) {
+        var r = await client.rpc("get_booking_by_token", { p_token: String(token) });
+        if (!r.error && Array.isArray(r.data) && r.data.length === 1) return r.data[0];
+        return null;
       }
-
-      // If the RPC failed because the function doesn't exist (migration not run),
-      // try resolving by ref for authenticated editors. For anonymous users, we
-      // check if the token appears in special_req metadata (the live schema
-      // uses this column rather than a separate notes column).
-      var sess = await getSession();
-      if (sess && sess.user) {
-        var query = client.from("bookings").select("*").limit(1);
-        if (String(token).startsWith("WO")) {
-          query = query.eq("ref", token);
-        } else {
-          // Try receipt_token column first; if that fails (no column), search notes.
-          try {
-            var direct = await query.or("receipt_token.eq." + token + ",ref.eq." + token).maybeSingle();
-            if (direct && direct.data) return direct.data;
-          } catch (e) {}
-          // Fallback: search special_req for the token (stored as metadata).
-          var noteR = await client
-            .from("bookings")
-            .select("*")
-            .ilike("special_req", "%ReceiptToken: " + token + "%")
-            .limit(1)
-            .maybeSingle();
-          if (noteR && noteR.data) return noteR.data;
-        }
-      } else {
-        // Anonymous visitor — try ref match (WO- prefix only).
-        if (String(token).startsWith("WO")) {
-          var refR = await client.from("bookings").select("*").eq("ref", token).limit(1).maybeSingle();
-          if (refR && refR.data) return refR.data;
-        }
-        // Check if the token is in notes (stored as metadata in fallback path).
-        var noteAnon = await client
-          .from("bookings")
-          .select("*")
-          .ilike("special_req", "%ReceiptToken: " + token + "%")
-          .limit(1)
-          .maybeSingle();
-        if (noteAnon && noteAnon.data) return noteAnon.data;
+      if (/^WO-[0-9]{4}-[A-Z0-9]+$/i.test(String(token)) && await isEditor()) {
+        var direct = await client.from("bookings").select("*").eq("ref",token).limit(1).maybeSingle();
+        if (!direct.error && direct.data) return direct.data;
       }
       return null;
     } catch (e) {
@@ -222,6 +206,7 @@
   }
 
   async function updateBooking(idOrRef, updates) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "Supabase is not configured." };
     init();
     if (!client) return { ok: false, error: "Supabase client could not start." };
@@ -243,24 +228,29 @@
     // Preserve them in special_req instead of sending nonexistent columns.
     var needsMetadata = updates.txn_ref != null || updates.amount != null || updates.receipt_token != null;
     if (needsMetadata) {
-      var current = await matchFn(client.from("bookings").select("special_req").limit(1).maybeSingle());
+      var current = await matchFn(client.from("bookings").select("special_req")).limit(1).maybeSingle();
       if (current.error) return { ok: false, error: current.error.message };
       if (!current.data) return { ok: false, error: "Booking was not found." };
       var existing = String(current.data.special_req || "");
-      var parts = existing.split(/\s*\|\s*/).filter(Boolean).filter(function(part) {
-        return !/^(Transaction reference|Amount|ReceiptToken|PaymentStatus):/i.test(part);
-      });
-      if (updates.txn_ref != null && String(updates.txn_ref).trim()) parts.push("Transaction reference: " + String(updates.txn_ref).trim());
-      if (updates.amount != null && String(updates.amount).trim()) parts.push("Amount: " + String(updates.amount).trim());
-      if (updates.receipt_token != null && String(updates.receipt_token).trim()) parts.push("ReceiptToken: " + String(updates.receipt_token).trim());
+      var parts = existing.split(/\s*\|\s*/).filter(Boolean);
+      function replaceMeta(label,value){
+        if (value == null) return;
+        parts = parts.filter(function(part){ return part.toLowerCase().indexOf(label.toLowerCase()+":") !== 0; });
+        var clean = String(value).replace(/\|/g," / ").replace(/[\r\n]+/g," ").trim();
+        if (clean) parts.push(label + ": " + clean);
+      }
+      replaceMeta("Transaction reference",updates.txn_ref);
+      replaceMeta("Amount",updates.amount);
+      replaceMeta("ReceiptToken",updates.receipt_token);
       patch.special_req = parts.join(" | ") || null;
     }
     if (!Object.keys(patch).length) return { ok: true };
-    var result = await matchFn(client.from("bookings").update(patch));
+    var result = await matchFn(client.from("bookings").update(patch).select("ref"));
     if (result.error) {
-      console.error("[Backend] updateBooking failed:", result.error.message, result.error);
+      console.error("[Backend] updateBooking failed:", result.error.code || "unknown");
       return { ok: false, error: result.error.message };
     }
+    if (!result.data || result.data.length !== 1) return {ok:false,error:"No single booking was updated. Check authorization and reference."};
     return { ok: true };
   }
 
@@ -273,14 +263,14 @@
       .select("*")
       .order("created_at", { ascending: false });
     if (r.error) {
-      console.warn("[Backend] loadBookings:", r.error.message);
-      return [];
+      throw new Error("Bookings could not be loaded. Check connection and editor permissions.");
     }
     return r.data || [];
   }
 
   /* -------------------- enquiries -------------------- */
   async function submitEnquiry(enq) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "Supabase is not configured." };
     init();
     if (!client) return { ok: false, error: "Supabase client could not start." };
@@ -359,6 +349,7 @@
   }
 
   async function signUp(email, password) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "not-configured" };
     init();
     if (!client) return { ok: false, error: "supabase-unavailable" };
@@ -391,10 +382,19 @@
     if (!s || !s.user) return false;
     init();
     if (!client) return false;
+    // Prefer server-defined authorization; fail closed on a negative decision.
+    try {
+      var admin = await client.rpc("is_admin");
+      if (!admin.error && admin.data === true) return true;
+      var can = await client.rpc("can_edit");
+      if (!can.error && typeof can.data === "boolean") return can.data;
+    } catch(e) {}
     // 1. Check profiles table if is_admin flag is set
     try {
       var a = await client.from("profiles").select("is_admin").eq("id", s.user.id).maybeSingle();
       if (a && a.data && a.data.is_admin) return true;
+      var role = await client.from("profiles").select("role").eq("id", s.user.id).maybeSingle();
+      if (role && role.data && role.data.role === "admin") return true;
     } catch (e) {}
     // 2. Check site_settings.editors list
     var email = (s.user.email || "").toLowerCase();
@@ -407,11 +407,12 @@
         if (match) return true;
       }
     } catch (e) {}
-    // 3. Any authenticated user in this dedicated Supabase project is authorized as an editor
-    return true;
+    // Authentication alone does not grant editor access.
+    return false;
   }
 
   async function inviteEditor(email) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "not-configured" };
     init();
     var s = await getSession();
@@ -430,6 +431,7 @@
   }
 
   async function changePassword(newPass) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "not-configured" };
     init();
     var r = await client.auth.updateUser({ password: newPass });
@@ -446,6 +448,7 @@
   }
 
   async function setViewLock(code) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false };
     init();
     var c = (code || "").trim();
@@ -466,6 +469,7 @@
 
   /* -------------------- images (Supabase Storage) -------------------- */
   async function uploadImage(file, path) {
+    if (previewOnly) return previewBlocked();
     if (!configured()) return { ok: false, error: "not-configured" };
     init();
     if (!client) return { ok: false, error: "supabase-unavailable" };
@@ -482,6 +486,7 @@
   }
 
   async function removeImage(path) {
+    if (previewOnly) return previewBlocked();
     if (!configured() || !path) return { ok: false };
     init();
     var r = await client.storage.from("site-images").remove([path]);
@@ -490,6 +495,7 @@
   }
 
   window.Backend = {
+    previewOnly: previewOnly,
     configured: configured,
     init: init,
     loadContent: loadContent,

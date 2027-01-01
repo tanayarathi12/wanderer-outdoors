@@ -114,7 +114,9 @@
       qrImage: pay.qrImage || '',
       paymentLink: pay.paymentLink || pay.link || '',
       instructions: pay.instructions || '',
-      amount: pay.amount || ''
+      amount: pay.amount || '',
+      pricingMode: ['full','advance','both'].includes(pay.pricingMode) ? pay.pricingMode : 'legacy',
+      fullPrice: String(pay.fullPrice || ''), advancePrice: String(pay.advancePrice || '')
     };
 
     return {
@@ -127,7 +129,11 @@
       pickup: it.pickup || '',
       batches: batches,
       subsection: it.subsection || '',
-      imageFit: it.imageFit || 'cover',
+      imageFit: ['cover','contain','fill'].includes(it.imageFit) && it.imageFitExplicit === true ? it.imageFit : 'cover',
+      imagePosition: ['center','top','bottom','left','right'].includes(it.imagePosition) ? it.imagePosition : 'center',
+      imageFitExplicit: it.imageFitExplicit === true,
+      colors: it.colors || {}, buttonLinks: it.buttonLinks || {},
+      documents: Array.isArray(it.documents) ? it.documents.filter(function(d){return d && ['pdf','image','text'].includes(d.type);}).map(function(d){return {type:d.type,title:String(d.title||''),url:String(d.url||''),text:String(d.text||'')};}) : [],
       coverImage: cover,
       gallery: gallery,
       desc: it.desc || '',
@@ -141,6 +147,29 @@
       payment: finalPay
     };
   }
+
+  // Exact integer paise arithmetic; explicit numeric per-person prices only.
+  function pricePaise(value){
+    var raw=String(value == null ? '' : value).trim();
+    if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(raw))return null;
+    var parts=raw.split('.'),n=Number(parts[0])*100+Number((parts[1]||'').padEnd(2,'0'));
+    return Number.isSafeInteger(n)&&n>0?n:null;
+  }
+  function quotePayment(pay,people,choice){
+    pay=pay||{};var mode=pay.pricingMode||'legacy';
+    if(mode==='legacy')return {legacy:true,ok:true};
+    var k=Number(people),full=pricePaise(pay.fullPrice),advance=pricePaise(pay.advancePrice);
+    var options=mode==='both'?['full','advance']:mode==='full'?['full']:mode==='advance'?['advance']:[];
+    if(!options.length||!full||(options.includes('advance')&&(!advance||advance>=full)))return {ok:false,error:'The trip price or advance is not configured correctly.',options:[]};
+    if(!Number.isInteger(k)||k<1||k>100)return {ok:false,error:'Enter a valid participant count.',options:options};
+    if(!options.includes(choice))return {ok:false,error:'Select full payment or advance.',options:options};
+    var total=full*k,due=(choice==='advance'?advance:full)*k;
+    return {ok:true,options:options,choice:choice,total:total,due:due,balance:total-due};
+  }
+  window.WO_quotePayment=quotePayment;
+  window.WO_HERO_PHOTO="https://images.unsplash.com/photo-1502041374972-8fcbf8a930c3?auto=format&fit=crop&w=2400&q=85";
+  function heroPhoto(h){return (h && h.photoCustomized && h.bg) || window.WO_HERO_PHOTO;}
+  window.WO_heroPhoto=heroPhoto;
 
   // 13 Views for modular SPA architecture
   var DEFAULT_VIEWS = [
