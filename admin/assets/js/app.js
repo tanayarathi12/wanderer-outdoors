@@ -1630,7 +1630,8 @@ function imageField(label, url, onChange) {
       var payStatus = String(r.payment_status || "Pending");
       var payState = payStatus.trim().toLowerCase();
       var isGateway = String(r.payment_provider || "").toLowerCase() === "razorpay";
-      var isPaid = payState === "paid";
+      var isPaid = ["paid","advance paid"].includes(payState);
+      var gatewayMoney = function(v){return new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR"}).format(Number(v||0)/100);};
       var bookStatus = String(r.status || "new").toLowerCase();
       var specialReq = String(r.special_req || "");
       var txnMatch = specialReq.match(/Transaction reference:\s*([^|]+)/i);
@@ -1797,28 +1798,28 @@ function imageField(label, url, onChange) {
         ]),
         el("td", {}, [
           el("div", {}, [specialReq.match(/Payment:\s*([^|]+)/i) ? specialReq.match(/Payment:\s*([^|]+)/i)[1].trim() : "Payment details in notes"]),
-          txnInput,
+          isGateway ? el("div", {style:{fontSize:"12px",lineHeight:"1.6"}}, ["Total: "+gatewayMoney(r.payment_total_paise),el("br"),"Due: "+gatewayMoney(r.payment_due_paise),el("br"),"Received: "+gatewayMoney(r.payment_received_paise),el("br"),"Remaining: "+gatewayMoney(Number(r.payment_total_paise||0)-Number(r.payment_received_paise||0)+Number(r.payment_refunded_paise||0)),el("br"),"Refunded: "+gatewayMoney(r.payment_refunded_paise),el("br"),"Payment ID: "+(r.payment_id||"Awaiting capture")]) : txnInput,
           el("div", { style: { fontSize: "11px", color: "#9fb0a3", maxWidth: "240px", whiteSpace: "normal" } }, [specialReq.split(/\s*\|\s*/).filter(function(part){return !/^ReceiptToken:/i.test(part);}).join(" · ")])
         ]),
-        el("td", {}, [paySelect]),
+        el("td", {}, [isGateway ? el("strong", {style:{color:statusColor}},[payStatus+" · automatic"]) : paySelect]),
         el("td", {}, [bookSelect]),
         el("td", {}, [
           el("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } }, [
             saveBtn,
-            markPaidBtn,
-            notifyWaBtn,
-            viewReceiptBtn
+            isGateway ? null : markPaidBtn,
+            isGateway ? null : notifyWaBtn,
+            isGateway ? null : viewReceiptBtn
           ])
         ])
       ]);
     });
 
-    var paidCount = rows.filter(function(r){return String(r.payment_status || "").trim().toLowerCase() === "paid";}).length;
+    var paidCount = rows.filter(function(r){return ["paid","advance paid"].includes(String(r.payment_status || "").trim().toLowerCase());}).length;
     var pendingCount = rows.filter(function(r){return ["pending","verification required","new",""].includes(String(r.payment_status || "").trim().toLowerCase());}).length;
     var attentionCount = rows.length - paidCount - pendingCount;
     wrap.appendChild(el("div",{class:"booking-metrics"},[["Total bookings",rows.length],["Awaiting payment",pendingCount],["Verified payments",paidCount],["Other / attention",attentionCount]].map(function(m){return el("div",{class:"booking-metric"},[el("span",{},[m[0]]),el("strong",{},[String(m[1])])]);})));
     var search = el("input",{type:"search",placeholder:"Search name, phone, trip or reference","aria-label":"Search bookings"});
-    var status = el("select",{"aria-label":"Filter payment status"},[["","All payment statuses"],["pending","Pending"],["verification required","Verification required"],["paid","Paid"],["failed","Failed"],["refunded","Refunded"]].map(function(v){return el("option",{value:v[0]},[v[1]]);}));
+    var status = el("select",{"aria-label":"Filter payment status"},[["","All payment statuses"],["pending","Pending"],["verification required","Verification required"],["paid","Paid"],["advance paid","Advance paid"],["expired","Expired"],["cancelled","Cancelled"],["review required","Review required"],["failed","Failed"],["partially refunded","Partially refunded"],["refunded","Refunded"]].map(function(v){return el("option",{value:v[0]},[v[1]]);}));
     var bookingStatusFilter = el("select",{"aria-label":"Filter booking status"},[["","All booking statuses"],["new","New"],["contacted","Contacted"],["confirmed","Confirmed"],["cancelled","Cancelled"]].map(function(v){return el("option",{value:v[0]},[v[1]]);}));
     var resultCount = el("p",{class:"tip",role:"status"},[]);
     function filter(){var count=0;body.forEach(function(row){var show=row.dataset.search.includes(search.value.trim().toLowerCase()) && (!status.value || row.dataset.payment===status.value) && (!bookingStatusFilter.value || row.dataset.booking===bookingStatusFilter.value);row.hidden=!show;if(show)count++;});resultCount.textContent=count+" of "+rows.length+" bookings";}
