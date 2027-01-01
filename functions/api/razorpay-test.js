@@ -100,13 +100,13 @@ async function create(env,tester,body){
   const trip=(await catalogue(env)).find(i=>i.id===body.trip_id);
   const q=quote(trip,body.participants,body.plan);
   // Persist immutable price snapshot and idempotency reservation before external call.
-  const row={ref:body.ref,tester,trip_id:trip.id,trip_title:String(trip.name).slice(0,200),...q,status:'creating'};
+  const row={ref:body.ref,tester,trip_id:trip.id,trip_title:((body.flow==='booking'?'Customer booking test — ':'')+String(trip.name)).slice(0,200),...q,status:'creating'};
   await db(env,'select='+SELECT,'POST',row);
   try{
     // Never enable provider partial payments; advance is an explicitly priced separate payment.
     const link=await rp(env,'payment_links','POST',{amount:q.due_paise,currency:'INR',accept_partial:false,reference_id:body.ref,
       description:'TEST ONLY — '+row.trip_title.slice(0,90),notify:{sms:false,email:false},reminder_enable:false,expire_by:Math.floor(Date.now()/1000)+3600,
-      callback_url:'https://'+PREVIEW_HOST+'/admin/payment-test.html',callback_method:'get'});
+      callback_url:'https://'+PREVIEW_HOST+(body.flow==='booking'?'/?wo_payment_return=1':'/admin/payment-test.html'),callback_method:'get'});
     if(!/^plink_[A-Za-z0-9]{8,40}$/.test(link.id||'')||link.reference_id!==body.ref||link.currency!=='INR'||link.amount!==q.due_paise||link.accept_partial!==false||!safeUrl(link.short_url))fail(502,'Unexpected payment link response.');
     const saved=await update(env,body.ref,'status=eq.creating',{status:'pending',link_id:link.id,checkout_url:safeUrl(link.short_url)});
     if(saved.length!==1)fail(502,'Could not record test link.');
