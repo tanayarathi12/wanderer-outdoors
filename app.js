@@ -1332,22 +1332,7 @@
     if(vis.payment !== false){
       const payBlock = document.createElement('div');
       payBlock.className = 'trip-block';
-      // Use the item's configured payment settings, falling back to global booking config.
-      const itemPay = item.payment || {};
-      const globalBk = state.booking || {};
-      const payUpiId = itemPay.upiId || globalBk.upiId || '7387778296@upi';
-      const payInstructions = itemPay.instructions || globalBk.instructions || 'Bookings are accepted via UPI, Google Pay, PhonePe or Bank Transfer. Verification is completed by our coordinators on WhatsApp within 24 hours.';
-      const payQr = itemPay.qrImage || globalBk.qrImage || '';
-
-      payBlock.innerHTML = `
-        <h3>💳 Payment &amp; Confirmation</h3>
-        <p>${escapeHtml(payInstructions)}</p>
-        <div style="background:var(--bg-soft);padding:14px 18px;border-radius:10px;font-size:14px;border:1px dashed var(--line);margin-top:10px;">
-          <div><strong>UPI ID:</strong> <code>${escapeHtml(payUpiId)}</code></div>
-          <div style="margin-top:4px;"><strong>Coordinator Phone:</strong> +91 ${escapeHtml((state.contact.whatsapp||'7387778296').replace(/\D/g,''))}</div>
-          ${payQr ? `<div style="margin-top:10px;text-align:center;"><img src="${escapeHtml(payQr)}" alt="UPI QR Code" class="payment-qr-image" style="width:min(100%, 220px);height:auto;aspect-ratio:1/1;max-width:220px;object-fit:contain;background:#fff;padding:8px;border-radius:10px;border:1px solid #ddd;display:block;margin-inline:auto;" /></div>` : ''}
-        </div>
-      `;
+      payBlock.innerHTML = '<h3>💳 Payment &amp; Confirmation</h3><p>Use the booking form to check whether secure online payment is available. If it is unavailable, submit an enquiry. A seat is confirmed separately by our team.</p>';
       leftCol.appendChild(payBlock);
     }
 
@@ -2137,103 +2122,15 @@
 
   function updatePaymentOptionsForSelectedPackage(form){
     if(!form) return;
-    const pkgSel = form.querySelector('#bkPkg');
-    const pkgId = pkgSel ? pkgSel.value : '';
-    const item = getSelectedItemData(pkgId);
-
-    const upiLabel = form.querySelector('#payChoiceUpiLabel');
-    const cashLabel = form.querySelector('#payChoiceCashLabel');
-    const upiRadio = form.querySelector('input[name="payMethod"][value="UPI"]');
-    const cashRadio = form.querySelector('input[name="payMethod"][value="Cash"]');
-    const upiBox = form.querySelector('#upiDetailBox');
-    const cashBox = form.querySelector('#cashDetailBox');
-
-    const upiQrImg = form.querySelector('#upiQrImg');
-    const upiIdDisplay = form.querySelector('#upiIdDisplay');
-    const upiPayLinkBtn = form.querySelector('#upiPayLinkBtn');
-    const upiLinkWrap = form.querySelector('#upiLinkWrap');
-    const upiInstructions = form.querySelector('#upiCustomInstructions');
-    const upiAmountNote = form.querySelector('#upiAmountNote');
-
-    if(!upiLabel || !cashLabel) return;
-
-    // Default configuration if item does not specify (inheriting from global booking config if present)
-    const globalBooking = state.booking || {};
-    const pay = (item && item.payment) ? item.payment : {
-      cashEnabled: globalBooking.cashEnabled !== undefined ? !!globalBooking.cashEnabled : true,
-      upiEnabled: globalBooking.upiEnabled !== undefined ? !!globalBooking.upiEnabled : true,
-      upiId: globalBooking.upiId || '7387778296@upi',
-      qrImage: globalBooking.qrImage || '',
-      paymentLink: globalBooking.paymentLink || '',
-      instructions: globalBooking.instructions || '',
-      amount: ''
-    };
-
-    const cashEnabled = pay.cashEnabled !== false;
-    const upiEnabled = pay.upiEnabled !== false;
-
-    // Show/hide radio labels
-    upiLabel.style.display = upiEnabled ? 'inline-flex' : 'none';
-    cashLabel.style.display = cashEnabled ? 'inline-flex' : 'none';
-
-    // Disabled methods cannot be selected by keyboard or stale form state.
-    if(upiRadio) upiRadio.disabled = !upiEnabled;
-    if(cashRadio) cashRadio.disabled = !cashEnabled;
-    if(upiRadio && !upiEnabled) upiRadio.checked = false;
-    if(cashRadio && !cashEnabled) cashRadio.checked = false;
-    if(!form.querySelector('input[name="payMethod"]:checked:not(:disabled)')){
-      if(upiEnabled && upiRadio) upiRadio.checked = true;
-      else if(cashEnabled && cashRadio) cashRadio.checked = true;
-    }
-    const notice = form.querySelector('#woPaymentNotice');
-    if(notice) notice.textContent = (!cashEnabled && !upiEnabled) ? 'Online/manual payments are not available for this trip. Please enquire with the team.' : '';
+    // Razorpay owns payment collection. Legacy submissions are unpaid enquiries only.
+    const block=form.querySelector('#payBlock');
+    if(block) block.style.setProperty('display','none','important');
+    form.querySelectorAll('input[name="payMethod"], #bkTxnRef').forEach(input=>{input.disabled=true;if(input.type==='radio')input.checked=false;});
+    const notice=form.querySelector('#woPaymentNotice');
+    if(notice) notice.textContent='No payment will be collected with this enquiry. Our team will contact you about availability.';
+    const button=form.querySelector('#confirmBookingBtn');
+    if(button&&!form._submitting)button.textContent='Submit Booking Enquiry';
     updateBookingSummary(form);
-
-    // Populate UPI details
-    const upiIdVal = pay.upiId || '7387778296@upi';
-    if(upiIdDisplay) upiIdDisplay.textContent = upiIdVal;
-
-    const amt = pay.amount || (item && item.cost ? item.cost : '');
-    // Pricing basis has not been confirmed; do not force an ambiguous amount in the generated UPI link.
-    if(upiAmountNote){
-      upiAmountNote.textContent = amt ? `Published amount: ₹${amt} — confirm payable total before transferring.` : '';
-      upiAmountNote.style.display = amt ? 'block' : 'none';
-    }
-
-    const effectiveQr = pay.qrImage || (state.booking && state.booking.qrImage) || '';
-    if(upiQrImg){
-      if(effectiveQr){
-        upiQrImg.src = effectiveQr;
-        upiQrImg.style.display = 'block';
-      } else {
-        upiQrImg.style.display = 'none';
-      }
-    }
-
-    if(upiPayLinkBtn && upiLinkWrap){
-      const link = pay.paymentLink || (pay.upiId ? `upi://pay?pa=${encodeURIComponent(upiIdVal)}&pn=${encodeURIComponent(state.brand.name||'The Wanderer Outdoors')}&cu=INR` : '');
-      if(link){
-        upiPayLinkBtn.href = link;
-        upiLinkWrap.style.display = 'block';
-      } else {
-        upiLinkWrap.style.display = 'none';
-      }
-    }
-
-    if(upiInstructions){
-      upiInstructions.textContent = pay.instructions || 'Transfer via UPI / QR and enter your transaction/UTR reference below. Our coordinator will verify and issue the confirmed receipt.';
-    }
-
-    // Toggle box visibility
-    const isUpi = upiRadio && upiRadio.checked;
-    if(window.Backend && (Backend.previewOnly || (item?.payment?.pricingMode && item.payment.pricingMode!=='legacy'))){
-      if(upiBox) upiBox.style.display='none';
-      if(cashBox) cashBox.style.display='none';
-      if(notice) notice.textContent=Backend.previewOnly?'Preview only: no real payment or booking will be made.':'Online checkout is not active for this payment plan. Contact the team before paying.';
-      return;
-    }
-    if(upiBox) upiBox.style.display = (upiEnabled && isUpi) ? 'block' : 'none';
-    if(cashBox) cashBox.style.display = (cashEnabled && !isUpi) ? 'block' : 'none';
   }
 
   // Only future dated departures (or explicit recurring schedules) are selectable.
@@ -2358,38 +2255,14 @@
   }
 
   function updateBookingSummary(form){
-    const box = form.querySelector('#woBookingSummary');
-    if(!box) return;
-    const item = getSelectedItemData(form.querySelector('#bkPkg')?.value);
-    const count = Number(form.querySelector('#bkPeople')?.value);
-    const pay=item?.payment||{},mode=pay.pricingMode||'legacy';
-    let choice=form.querySelector('#woPriceChoice');
-    if(!choice){
-      const field=document.createElement('div');field.id='woPricePlan';field.className='field';field.dataset.field='pricePlan';
-      field.innerHTML='<label for="woPriceChoice">Payment amount</label><select id="woPriceChoice" name="pricePlan"></select><p class="err"></p>';
-      box.insertAdjacentElement('afterend',field);choice=field.querySelector('select');choice.addEventListener('change',()=>updateBookingSummary(form));
-    }
-    const plan=choice.parentElement;
-    plan.hidden=mode==='legacy';
-    if(mode!=='legacy'){
-      const prev=choice.dataset.pkg===item?.id?choice.value:'';
-      const modes=mode==='both'?['full','advance']:mode==='full'?['full']:mode==='advance'?['advance']:[];
-      if(choice.dataset.pkg!==item?.id||choice.dataset.mode!==mode||!choice.options.length){
-        choice.replaceChildren();modes.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m==='full'?'Pay full amount':'Pay advance';choice.appendChild(o);});
-        if(modes.includes(prev))choice.value=prev;
-        choice.dataset.pkg=item?.id||'';choice.dataset.mode=mode;
-      }
-      const quote=window.WO_quotePayment(pay,count,choice.value);
-      const money=n=>'₹'+(n/100).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2});
-      box.querySelector('strong').textContent=item?.name||'Select your adventure';
-      box.querySelector('p').textContent=quote.ok?count+' participant(s) · Total '+money(quote.total)+' · Pay now '+money(quote.due)+' · Remaining '+money(quote.balance):quote.error;
-      return;
-    }
-    const published = item && (item.payment?.amount || item.cost);
-    box.querySelector('strong').textContent = item ? item.name : 'Select your adventure';
-    box.querySelector('p').textContent = (Number.isInteger(count) && count > 0 ? count+' participant(s) · ' : '') + (published ? 'Published price / payment amount: '+ (/[0-9]/.test(String(published)) ? '₹' : '')+published+' · Confirm total with our team before paying.' : 'Select a package to review its details.');
+    const box=form.querySelector('#woBookingSummary');
+    if(!box)return;
+    const item=getSelectedItemData(form.querySelector('#bkPkg')?.value);
+    const count=Number(form.querySelector('#bkPeople')?.value);
+    box.querySelector('strong').textContent=item?.name||'Select your adventure';
+    box.querySelector('p').textContent=(Number.isInteger(count)&&count>0?count+' participant(s) · ':'')+'Enquiry only — no payment is being collected.';
   }
-  function validateBooking(form){
+    function validateBooking(form){
     const errs = {};
     const v = name => {
       const el = form.querySelector(`[name="${name}"]`);
@@ -2443,12 +2316,7 @@
     if(!v('type')) errs.type = 'Select an adventure category.';
     const selected = getSelectedItemData(v('pkg'));
     if(!selected || !allSections().some(sec => bookTypeFor(sec) === v('type') && (sec.items || []).some(it => it.id === selected.id && (!it.visibility || it.visibility.booking !== false)))) errs.pkg = 'Select an available package.';
-    if(selected?.payment?.pricingMode && selected.payment.pricingMode!=='legacy'){
-      const q=window.WO_quotePayment(selected.payment,people,form.querySelector('#woPriceChoice')?.value);
-      if(!q.ok)errs.pricePlan=q.error;
-      if(!Backend.previewOnly)errs.payment='This trip uses the new pricing system. Online checkout is not activated yet; please contact the team.';
-    }
-    if(!form.querySelector('input[name="payMethod"]:checked:not(:disabled)')) errs.payment = 'Choose an available payment method or contact the team.';
+    // The enquiry path does not request a payment method or validate an online quote.
 
     return errs;
   }
@@ -2485,7 +2353,7 @@
       const first = form.querySelector('.field.invalid');
       if(first) first.scrollIntoView({ behavior:'smooth', block:'center' });
       form._submitting = false;
-      if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Submit Booking Request'; }
+      if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Submit Booking Enquiry'; }
       return;
     }
 
@@ -2517,20 +2385,9 @@
     }
 
     // Payment Method & Status Determination (Requirements 1, 2, 3)
-    const payMethodEl = form.querySelector('input[name="payMethod"]:checked');
-    const isUpi = payMethodEl && payMethodEl.value === 'UPI';
-    const txnRefInput = form.querySelector('#bkTxnRef');
-    const txnRef = isUpi && txnRefInput ? txnRefInput.value.trim() : '';
-
-    let payText = '';
-    let payStatus = '';
-    if(isUpi){
-      payText = 'UPI / Online Transfer' + (txnRef ? ' (UTR: ' + txnRef + ')' : '');
-      payStatus = 'Verification Required';
-    } else {
-      payText = 'Cash (payable on trip day)';
-      payStatus = 'Pending';
-    }
+    const txnRef = '';
+    const payText = 'No payment collected — enquiry only';
+    const payStatus = 'Pending';
 
     // Unique Booking Reference — cryptographically secure (no Math.random).
     // 96 bits of entropy; collisions are computationally infeasible.
@@ -2586,9 +2443,8 @@
       'Phone: ' + bookingData.phone,
       'Travel Date: ' + bookingData.date,
       'Participants: ' + bookingData.people,
-      'Payment Choice: ' + (isUpi ? 'UPI Transfer (Verification Pending)' : 'Cash (Due on trip day)'),
-      txnRef ? 'Transaction Reference / UTR: ' + txnRef : '',
-      'Status: ' + (isUpi ? 'PAYMENT VERIFICATION PENDING' : 'PAYMENT PENDING — CASH PAYMENT DUE'),
+      'Payment: No payment collected',
+      'Status: ENQUIRY ONLY — PAYMENT PENDING',
       '',
       'Sent from wandereroutdoors.in'
     ].filter(Boolean);
@@ -2621,7 +2477,7 @@
 
     // Reset submit lock so future submissions work.
     form._submitting = false;
-    if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Submit Booking Request'; }
+    if(submitBtn){ submitBtn.disabled = false; submitBtn.textContent = 'Submit Booking Enquiry'; }
   }
 
   function showBookingSuccess(form, b, waUrl, waOpened, saveOk, saveErr){
@@ -2637,8 +2493,8 @@
     box.id = 'bookingSuccess';
     box.innerHTML = `
       <div class="tick">${saveOk ? '&#10003;' : '!'}</div>
-      <h3>${saveOk ? 'Booking request received' : 'Booking not saved yet'}</h3>
-      <p>${saveOk ? 'Your request is recorded. Your seat is not confirmed until the team verifies your payment and availability.' : 'We could not save your request. Please retry or contact our team on WhatsApp. Do not make another payment.'}</p>
+      <h3>${saveOk ? 'Booking enquiry received' : 'Enquiry not saved yet'}</h3>
+      <p>${saveOk ? 'Your enquiry is recorded. No payment has been collected and your seat is not confirmed. Our team will contact you.' : 'We could not save your enquiry. Please retry or contact our team on WhatsApp.'}</p>
       <div class="success-summary">
         <div><span>Booking Reference</span><span style="color:var(--ember);font-weight:700;">${escapeHtml(b.ref)}</span></div>
         <div><span>Name</span><span>${escapeHtml(b.name)}</span></div>
@@ -2648,9 +2504,6 @@
         <div><span>Payment</span><span>${escapeHtml(b.payment)}</span></div>
       </div>
       <div class="success-actions">
-        ${saveOk ? `<button class="btn-primary" id="showReceiptBtn" style="background:var(--forest);font-size:15px;padding:14px 22px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;">
-          <span>📄 View / Download Acknowledgement</span>
-        </button>` : ''}
         <a class="wa-btn" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" style="font-size:14px;padding:12px 20px;">
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16.04 4C9.96 4 5.02 8.94 5.02 15.02c0 2.2.6 4.26 1.64 6.02L5 28l7.1-1.62a11 11 0 0 0 3.94.72h.01C22.12 27.1 27 22.15 27 16.08 27 9.98 22.1 4 16.04 4zm0 2.2c3.83 0 6.94 3.12 6.94 6.95 0 3.83-3.11 6.94-6.94 6.94-1.2 0-2.36-.3-3.37-.87l-.48-.27-4.03 1.03 1.08-3.93-.31-.5a6.9 6.9 0 0 1-1.06-3.7c0-3.83 3.11-6.65 7.17-6.65zM12.9 10.3c-.2 0-.5.07-.76.36-.27.28-1.02 1-.99 2.43.03 1.44 1.05 2.83 1.2 3.03.14.19 2.02 3.3 5.02 4.5 2.48.99 2.99.79 3.53.74.54-.05 1.75-.72 2-1.41.25-.69.25-1.28.18-1.4-.07-.13-.26-.2-.54-.35-.28-.14-1.65-.81-1.9-.9-.26-.09-.44-.14-.63.14-.19.28-.72.9-.89 1.08-.16.19-.33.21-.61.07-.28-.14-1.18-.44-2.25-1.39-.83-.74-1.39-1.66-1.55-1.94-.16-.28-.02-.43.12-.57.13-.13.28-.33.42-.5.14-.16.19-.28.28-.47.1-.19.05-.35-.02-.5-.07-.14-.62-1.55-.87-2.1-.22-.55-.45-.46-.62-.47l-.56-.01z"/></svg>
           <span>Share directly on WhatsApp</span>
@@ -2658,12 +2511,10 @@
         ${!saveOk && window.Backend && Backend.configured() ? '<button class="btn-primary" id="retrySaveBtn">↻ Retry Save to Database</button>' : ''}
         <button class="btn-ghost" id="bookAnotherTripBtn">Book another trip</button>
       </div>
-      <p class="saved-note" role="status">${saveOk ? 'Saved successfully · payment pending' : 'Not saved · please retry or contact the team'}</p>
+      <p class="saved-note" role="status">${saveOk ? 'Enquiry saved · no payment received' : 'Not saved · please retry or contact the team'}</p>
     `;
     card.appendChild(box);
     box.scrollIntoView({ behavior:'smooth', block:'center' });
-    // Open the acknowledgement only when requested
-    box.querySelector('#showReceiptBtn')?.addEventListener('click', () => openReceiptModal(b));
     var retryBtn = box.querySelector('#retrySaveBtn');
     if(retryBtn){
       retryBtn.addEventListener('click', async () => {
@@ -2919,8 +2770,10 @@
     Backend.getBookingByToken(token).then(b => {
       main.innerHTML = '';
       b = normalizeReceiptRecord(b);
-      if(b && b.ref){
+      if(b && b.ref && String(b.payment_status||'').toLowerCase()==='paid'){
         main.appendChild(buildReceiptView(b, { public: true }));
+      } else if(b && b.ref){
+        main.appendChild(receiptUnavailableEl('No payment receipt is available for this booking. Payment has not been verified as paid. Please contact our team with your booking reference.'));
       } else {
         main.appendChild(receiptUnavailableEl('We could not find a receipt for this link. The link may be incorrect or expired. Please contact us with your booking reference — ' + (state.contact.whatsapp || '7387778296') + '.'));
       }
@@ -2996,7 +2849,7 @@
   // --------------------------------------------------------------
   function openReceiptModal(b){
     if(!b) b = lastBookingRecord;
-    if(!b) return;
+    if(!b || String(b.payment_status||'').toLowerCase()!=='paid') return;
     const modal = $('#receiptModal');
     if(!modal) return;
 
