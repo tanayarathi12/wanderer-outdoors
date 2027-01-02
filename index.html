@@ -536,7 +536,7 @@
   const box=el('section',null,'wo-live-checkout');box.hidden=true;box.setAttribute('aria-label','Secure online payment');
   const heading=el('h3','Pay securely with Razorpay'),planLabel=el('label','Payment option'),plan=el('select');plan.id='woLivePlan';planLabel.htmlFor=plan.id;
   const batchLabel=el('label','Available departure'),batch=el('select');batch.id='woLiveBatch';batchLabel.htmlFor=batch.id;
-  const summary=el('p');summary.setAttribute('aria-live','polite');const terms=el('label');const consent=el('input');consent.type='checkbox';terms.append(consent,document.createTextNode(' I am an adult booking for myself, or the parent/guardian booking on behalf of the traveller. I understand payment is not a seat confirmation.'));
+  const summary=el('p');summary.setAttribute('aria-live','polite');const terms=el('label');const consent=el('input');consent.type='checkbox';terms.append(consent,document.createTextNode(' I confirm that I am 18 years or older and authorised to make this booking.'));
   const go=el('button','Continue to secure payment','submit-btn');go.type='submit';go.disabled=true;
   const status=el('p');status.setAttribute('role','status');const result=el('div');result.setAttribute('aria-live','polite');
   box.append(heading,batchLabel,batch,planLabel,plan,summary,terms,go,status,result);
@@ -555,13 +555,15 @@
    const dateField=get('bookingDateFieldWrap');if(dateField)dateField.style.display=active?'none':'';
    controls.forEach(c=>c.hidden=!!saved);
    summary.textContent=q?'Total '+money(q.total)+' · Pay now '+money(q.due)+' · Remaining '+money(q.total-q.due):'Select a valid participant count and payment option.';
-   go.disabled=!ready||busy||!!saved||!item||!q||!batch.value||!consent.checked;
+   const available=item?.batches.find(b=>b.label===batch.value)?.remaining??0;
+   if(q&&q.n>available)summary.textContent='Only '+available+' seat(s) currently available. Select another batch or reduce participants.';
+   go.disabled=!ready||busy||!!saved||!item||!q||q.n>available||!batch.value||!consent.checked;
   }
   function choices(){
    const item=selected(),oldPlan=plan.value,oldBatch=batch.value;
    plan.replaceChildren();batch.replaceChildren();
    (item?.plans||[]).forEach(p=>option(plan,p.plan,p.plan==='full'?'Full payment':'Advance payment'));
-   (item?.batches||[]).forEach(b=>option(batch,b,b));
+   (item?.batches||[]).forEach(b=>option(batch,b.label,b.label+' · '+(b.remaining>0?b.remaining+' seat(s) available':'Sold out')));
    if([...plan.options].some(o=>o.value===oldPlan))plan.value=oldPlan;
    const inherited=get('bkBatch')?.value; if([...batch.options].some(o=>o.value===inherited))batch.value=inherited;else if([...batch.options].some(o=>o.value===oldBatch))batch.value=oldBatch;
    update();
@@ -569,7 +571,7 @@
   function render(r){
    record=r;result.replaceChildren();if(!r){update();return;}
    const statusLabel=r.status==='paid'?(r.plan==='advance'?'Advance payment verified':'Full payment verified'):r.status==='pending'?'Payment pending — not confirmed':r.status==='creation_uncertain'||r.status==='creating'?'Booking needs payment review':r.status.replaceAll('_',' ');
-   result.append(el('h3',statusLabel),el('p','Booking reference: '+r.booking_ref),el('p','Total '+money(r.total_paise)+' · Received '+money(r.captured_paise)+' · Refunded '+money(r.refunded_paise)+' · Balance '+money(r.total_paise-r.captured_paise+r.refunded_paise)),el('p','Payment confirmation does not guarantee a seat. Please retain this reference.'));
+   result.append(el('h3',statusLabel),el('p','Booking reference: '+r.booking_ref),el('p','Total '+money(r.total_paise)+' · Received '+money(r.captured_paise)+' · Refunded '+money(r.refunded_paise)+' · Balance '+money(r.total_paise-r.captured_paise+r.refunded_paise)),el('p',r.seat_confirmed?'Your booking is confirmed. Please retain this reference.':r.status==='paid'?'Payment verified; seat confirmation requires review.':'Seats are held during checkout, subject to payment verification.'));
    if(r.status==='pending'&&r.checkout_url){try{const u=new URL(r.checkout_url);if(u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password){const link=el('a','Open Razorpay checkout','btn-primary');link.href=u.href;link.rel='noreferrer';result.append(link);}}catch{}}
    const refresh=el('button','Check payment status','btn-ghost');refresh.type='button';refresh.onclick=check;result.append(refresh);
    if(['paid','expired','cancelled','refunded','partially_refunded'].includes(r.status)){
