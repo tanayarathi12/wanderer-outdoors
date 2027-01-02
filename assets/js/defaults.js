@@ -116,7 +116,8 @@
       instructions: pay.instructions || '',
       amount: pay.amount || '',
       pricingMode: ['full','advance','both'].includes(pay.pricingMode) ? pay.pricingMode : 'legacy',
-      fullPrice: String(pay.fullPrice || ''), advancePrice: String(pay.advancePrice || '')
+      fullPrice: String(pay.fullPrice || ''), advancePrice: String(pay.advancePrice || ''),
+      seatLimit: String(pay.seatLimit ?? ''), seatLimits: String(pay.seatLimits || '')
     };
 
     return {
