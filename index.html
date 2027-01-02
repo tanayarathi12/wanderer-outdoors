@@ -512,7 +512,7 @@
 
 </script>
 <script>
-/* Live only. Existing manual booking remains for trips without online pricing. */
+/* Live only. Unpaid enquiries remain available when online checkout is unavailable. */
 (() => {
  'use strict';
  if(location.hostname!=='www.wandereroutdoors.in')return;
@@ -542,7 +542,7 @@
   box.append(heading,batchLabel,batch,planLabel,plan,summary,terms,go,status,result);
   form.querySelector('.booking-actions')?.before(box);
   const controls=[heading,batchLabel,batch,planLabel,plan,summary,terms,go];
-  let list=[],ready=false,busy=false,record=null;
+  let list=[],ready=false,loading=true,busy=false,record=null;
   function set(s){status.textContent=s;}
   function selected(){return list.find(i=>i.id===pkg.value);}
   function quote(){const p=selected()?.plans.find(p=>p.plan===plan.value),n=Number(people.value);return p&&Number.isInteger(n)&&n>=1&&n<=100&&p.total_paise*n<=50000000?{total:p.total_paise*n,due:p.due_paise*n,n}:null;}
@@ -550,6 +550,7 @@
    const item=selected(),q=quote();
    const active=!!item||!!saved;
    box.hidden=!active;form.classList.toggle('wo-live-active',active);
+   const fallback=get('confirmBookingBtn');if(fallback){fallback.disabled=loading&&!active;fallback.textContent=loading?'Checking payment availability…':'Submit Booking Enquiry';}
    // Hide original selectable date for online payments; only server-validated published departure is accepted.
    const dateField=get('bookingDateFieldWrap');if(dateField)dateField.style.display=active?'none':'';
    controls.forEach(c=>c.hidden=!!saved);
@@ -584,7 +585,8 @@
   }
   type.addEventListener('change',choices);pkg.addEventListener('change',choices);people.addEventListener('input',update);batch.addEventListener('change',update);plan.addEventListener('change',update);consent.addEventListener('change',update);
   form.addEventListener('submit',async e=>{
-   if(!selected()&&!saved)return; // Preserve non-gateway legacy form.
+   if(loading&&!saved){e.preventDefault();e.stopImmediatePropagation();return;}
+   if(!selected()&&!saved)return; // Only an unpaid enquiry is allowed in the fallback.
    e.preventDefault();e.stopImmediatePropagation();
    if(go.disabled||busy||saved)return;
    const q=quote(),name=get('bkName').value.trim(),age=Number(get('bkAge').value),email=get('bkEmail').value.trim(),phone=get('bkPhone').value.trim(),notes=get('bkNotes').value;
@@ -595,7 +597,7 @@
    catch(err){if([400,409].includes(err.status)){keep(null);set(err.message);return;}set(err.message+' Reference: '+saved.ref+'. Do not pay again before checking.');const retry=el('button','Check existing booking','btn-ghost');retry.type='button';retry.onclick=check;result.replaceChildren(retry);}
    finally{busy=false;update();}
   },true);
-  api('catalogue').then(v=>{list=v.enabled?v.items:[];ready=v.enabled;choices();if(saved)check();}).catch(e=>{if(saved){update();set(e.message);}});
+  api('catalogue').then(v=>{loading=false;list=v.enabled?v.items:[];ready=v.enabled;choices();if(saved)check();}).catch(e=>{loading=false;update();if(saved){set(e.message);check();}});
   update();
   document.addEventListener('visibilitychange',()=>{if(form.isConnected&&saved&&!document.hidden)check();});
  }
