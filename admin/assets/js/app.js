@@ -554,6 +554,14 @@ function imageField(label, url, onChange) {
     if(!state)return;
     var invalid=[].concat(state.sections||[],state.extraSections||[]).flatMap(function(sec){return sec.items||[];}).find(function(it){var p=it.payment||{};if(!p.pricingMode||p.pricingMode==="legacy")return false;return !window.WO_quotePayment(p,1,p.pricingMode==="advance"?"advance":"full").ok;});
     if(invalid){toast("Check full and advance amounts for "+invalid.name+". Use numbers only; advance must be smaller than full price.",false);return;}
+    var badSeats=[].concat(state.sections||[],state.extraSections||[]).flatMap(function(sec){return sec.items||[];}).find(function(it){
+      var p=it.payment||{},limit=String(p.seatLimit??"").trim(),lines=String(p.seatLimits||"").split("\n").map(function(x){return x.trim();}).filter(Boolean),seen=new Set();
+      if(limit&&(!/^\d{1,4}$/.test(limit)||Number(limit)>1000))return true;
+      return lines.some(function(line){var m=line.match(/^(20\d{2}-\d{2}-\d{2})\s*=\s*(\d{1,4})$/);if(!m||Number(m[2])>1000||seen.has(m[1]))return true;var d=new Date(m[1]+"T00:00:00Z");if(isNaN(d)||d.toISOString().slice(0,10)!==m[1])return true;seen.add(m[1]);return false;});
+    });
+    if(badSeats){toast("Check online seat limits for "+badSeats.name+". Use 0–1000 and unique YYYY-MM-DD=number lines.",false);return;}
+
+
     if (window.Backend && Backend.previewOnly) {
       try { localStorage.setItem("wo.preview.content.v2",JSON.stringify(state)); cleanDirty(); toast("Preview draft saved in this browser only."); }
       catch(e){toast("Preview storage is full. Remove large test files or use document URLs.",false);}
@@ -1278,10 +1286,15 @@ function imageField(label, url, onChange) {
           text("Payment Instructions for Customer", pay.instructions || "", function(v){ pay.instructions = v; }, { textarea: true, placeholder: "e.g. Scan QR code to transfer advance. Share UTR/Txn number below. Our team verifies on WhatsApp." })
         ]);
         payConfigCard.appendChild(card("Full payment & advance (per participant)",[
-          el("p",{class:"tip"},["Choose which amounts customers may select. These are price quotes only until the Razorpay server integration is connected. Existing manual payment settings are unchanged if you select Legacy."]),
+          el("p",{class:"tip"},["Choose the online payment options. A dated departure and online seat allocation are required for Razorpay. Legacy mode accepts enquiries only."]),
           selectField("Payment choice",pay.pricingMode||"legacy",[{value:"legacy",label:"Legacy / manual amount"},{value:"full",label:"Full payment only"},{value:"advance",label:"Advance only"},{value:"both",label:"Full or advance (customer chooses)"}],function(v){pay.pricingMode=v;}),
           text("Full price per participant (₹)",pay.fullPrice||"",function(v){pay.fullPrice=v;},{placeholder:"e.g. 12000"}),
           text("Advance per participant (₹)",pay.advancePrice||"",function(v){pay.advancePrice=v;},{placeholder:"e.g. 3000"})
+        ]));
+        payConfigCard.appendChild(card("Online seat capacity · each departure",[
+          el("p",{class:"tip"},["Set aside seats for online bookings after accounting for phone, WhatsApp and walk-in reservations. Leave both fields blank for enquiry-only. Existing online reservations are deducted automatically. Zero closes online checkout."]),
+          text("Default online seat allocation per batch",pay.seatLimit??"",function(v){pay.seatLimit=v.trim();},{placeholder:"e.g. 20"}),
+          text("Batch-specific overrides (one departure start date per line)",pay.seatLimits||"",function(v){pay.seatLimits=v;},{textarea:true,placeholder:"2027-05-14=20\n2027-06-01=15"})
         ]));
         itContent.appendChild(payConfigCard);
 
