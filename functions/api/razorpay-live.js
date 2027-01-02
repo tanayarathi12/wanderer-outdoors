@@ -13,7 +13,7 @@ const key=env=>String(env.WO_RZP_LIVE_KEY_ID||'').trim();
 function configured(env){return /^rzp_live_[A-Za-z0-9_-]{1,128}$/.test(key(env))&&!!env.WO_RZP_LIVE_KEY_SECRET&&!!env.WO_RZP_LIVE_WEBHOOK_SECRET&&/^[a-f0-9]{96}$/.test(env.WO_LIVE_LEDGER_TOKEN||'')&&!!env.WO_LIVE_SUPABASE_ANON_KEY;}
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 async function request(url,opts={}){const res=await fetch(url,{...opts,redirect:'error',signal:AbortSignal.timeout(15000)});if(!res.ok)fail(502,'Payment or booking service unavailable.');return res.json();}
-const rpc=(env,action,data={})=>request(PROJECT+'/rest/v1/rpc/wo_razorpay_live_rpc',{method:'POST',headers:{apikey:env.WO_LIVE_SUPABASE_ANON_KEY,authorization:'Bearer '+env.WO_LIVE_SUPABASE_ANON_KEY,'content-type':'application/json'},body:JSON.stringify({p_token:env.WO_LIVE_LEDGER_TOKEN,p_action:action,p_data:data})});
+const rpc=(env,action,data={})=>request(PROJECT+'/rest/v1/rpc/wo_razorpay_capacity_rpc',{method:'POST',headers:{apikey:env.WO_LIVE_SUPABASE_ANON_KEY,authorization:'Bearer '+env.WO_LIVE_SUPABASE_ANON_KEY,'content-type':'application/json'},body:JSON.stringify({p_token:env.WO_LIVE_LEDGER_TOKEN,p_action:action,p_data:data})});
 const rp=(env,path,method='GET',data)=>request('https://api.razorpay.com/v1/'+path,{method,headers:{authorization:'Basic '+btoa(key(env)+':'+env.WO_RZP_LIVE_KEY_SECRET),'content-type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});
 function safeUrl(raw){try{const u=new URL(raw);return u.protocol==='https:'&&u.hostname==='rzp.io'&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 const clean=(v,max)=>typeof v==='string'?v.replace(/[\r\n|]/g,' ').trim().slice(0,max):'';
@@ -47,7 +47,8 @@ export function catalogue(content,today=nowIndia()){
  return all.filter(x=>all.filter(y=>y.item.id===x.item.id).length===1).map(x=>({...x,plans:options(x.item),batches:woDepartureLabels(x.item).map(label=>({label,dates:woDepartureDate(label)})).filter(b=>b.dates&&b.dates.start>=today)})).filter(x=>x.plans.length&&x.batches.length);
 }
 async function published(env){const rows=await request(PROJECT+'/rest/v1/site_content?select=data&id=eq.main&limit=1',{headers:{apikey:env.WO_LIVE_SUPABASE_ANON_KEY,authorization:'Bearer '+env.WO_LIVE_SUPABASE_ANON_KEY}});if(!rows?.[0]?.data)fail(503,'Published trips unavailable.');return catalogue(rows[0].data);}
-function publicRow(r){return r?{ref:r.ref,booking_ref:r.booking_ref,plan:r.plan,participants:r.participants,total_paise:r.total_paise,due_paise:r.due_paise,captured_paise:r.captured_paise,refunded_paise:r.refunded_paise,status:r.status,checkout_url:r.status==='pending'?safeUrl(r.checkout_url):null}:null;}
+const dateISO=d=>{const v=String(d);return v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6);};
+function publicRow(r){return r?{seat_managed:r.seat_managed===true,seat_confirmed:r.seat_confirmed===true,ref:r.ref,booking_ref:r.booking_ref,plan:r.plan,participants:r.participants,total_paise:r.total_paise,due_paise:r.due_paise,captured_paise:r.captured_paise,refunded_paise:r.refunded_paise,status:r.status,checkout_url:r.status==='pending'?safeUrl(r.checkout_url):null}:null;}
 async function limited(req,max=65536){const reader=req.body?.getReader();if(!reader)fail(400,'Missing request body.');let n=0;const chunks=[];try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>max){await reader.cancel();fail(413,'Request too large.');}chunks.push(value);}}finally{reader.releaseLock();}const raw=new Uint8Array(n);let off=0;for(const c of chunks){raw.set(c,off);off+=c.length;}return raw;}
 function validate(b){
  if(!UUID.test(b.ref||'')||!HEX.test(b.access||'')||typeof b.trip_id!=='string'||b.trip_id.length>200||typeof b.batch!=='string'||b.batch.length>200)fail(400,'Invalid booking reference or selection.');
@@ -67,6 +68,7 @@ async function create(env,req,b){
  if(b.expected_paise!==q.due_paise||b.expected_total!==q.total_paise)fail(409,'Trip price has changed. Reload the booking form before paying.');
  const ip=req.headers.get('CF-Connecting-IP');if(!ip)fail(403,'Booking traffic could not be verified.');
  const date=String(batch.dates.start),row=await rpc(env,'reserve',{...contact,ref:b.ref,access_hash,ip_hash:await hash(env.WO_LIVE_LEDGER_TOKEN+':'+ip),trip_key:clean(trip.item.id,200),trip_kind:trip.kind,trip_title:clean(trip.item.name,200),batch:clean(batch.label,200),travel_date:date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6),...q});
+ if(row?.capacity_error)fail(409,'Not enough seats available for this departure. Choose another batch or contact us.');
  if(!row?.new)return row;
  try{
   const link=await rp(env,'payment_links','POST',{amount:q.due_paise,currency:'INR',accept_partial:false,reference_id:b.ref,description:('Wanderer Outdoors — '+clean(trip.item.name,70)).slice(0,100),notify:{sms:false,email:false},reminder_enable:false,expire_by:Math.floor(Date.now()/1000)+3600,callback_url:ORIGIN+'/api/razorpay-live?return=1',callback_method:'get'});
@@ -120,14 +122,14 @@ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>'
 function returnPage(row,msg){
  const money=v=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(v)/100);
  const content=row?'<p>Booking reference: <strong>'+escape(row.booking_ref)+'</strong></p><p>Total '+money(row.total_paise)+' · Received '+money(row.captured_paise)+' · Refunded '+money(row.refunded_paise)+' · Remaining '+money(row.total_paise-row.captured_paise+row.refunded_paise)+'</p>':'';
- return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wanderer Outdoors — payment status</title><body style="margin:0;background:#f4f1e9;color:#193b2e;font:16px system-ui;display:grid;place-items:center;min-height:100vh"><main style="max-width:520px;padding:28px;background:white;border-radius:16px;margin:16px"><h1>Payment status</h1><p>'+escape(msg)+'</p>'+content+'<p>Payment verification does not itself guarantee seat availability. Contact Wanderer Outdoors with your reference if needed.</p><a href="'+ORIGIN+'/">Return to website</a></main></body></html>',{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+ return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wanderer Outdoors — payment status</title><body style="margin:0;background:#f4f1e9;color:#193b2e;font:16px system-ui;display:grid;place-items:center;min-height:100vh"><main style="max-width:520px;padding:28px;background:white;border-radius:16px;margin:16px"><h1>Payment status</h1><p>'+escape(msg)+'</p>'+content+'<p>Keep this reference. Contact Wanderer Outdoors if payment or seat confirmation needs review.</p><a href="'+ORIGIN+'/">Return to website</a></main></body></html>',{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
 }
 async function callback(env,url){
  const q=url.searchParams,ref=q.get('razorpay_payment_link_reference_id'),link=q.get('razorpay_payment_link_id'),status=q.get('razorpay_payment_link_status'),pid=q.get('razorpay_payment_id'),sig=q.get('razorpay_signature');
  if(!UUID.test(ref||'')||!LINK.test(link||'')||!PAY.test(pid||'')||!['paid','partially_paid'].includes(status))return returnPage(null,'Payment could not be confirmed from this return page. Do not pay again; the server will process verified updates.');
  if(!await verifyHmac(new TextEncoder().encode([link,ref,status,pid].join('|')),sig,env.WO_RZP_LIVE_KEY_SECRET))return returnPage(null,'Unverified payment return. Do not make a duplicate payment.');
  try{const row=await rpc(env,'get',{ref});if(!row||row.link_id!==link)fail(404,'Booking not found.');
- const r=await reconcile(env,row);return returnPage(publicRow(r),r.status==='paid'?(r.plan==='advance'?'Advance payment verified.':'Full payment verified.'):'Payment is not yet confirmed. Please check with the team.');
+ const r=await reconcile(env,row);return returnPage(publicRow(r),r.status==='paid'?(r.seat_confirmed?(r.plan==='advance'?'Advance payment verified — booking confirmed.':'Full payment verified — booking confirmed.'):'Payment verified; seat confirmation requires review.'):'Payment is not yet confirmed. Please check with the team.');
  }catch{return returnPage(null,'Payment verification is still pending. Do not pay again; contact Wanderer Outdoors.');}
 }
 export async function onRequest({request:req,env}){
@@ -143,7 +145,11 @@ export async function onRequest({request:req,env}){
   if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'Invalid request.');
   if(b.action==='catalogue'){
    if(!active)return json({enabled:false,items:[]});
-   await rpc(env,'health');return json({enabled:true,items:(await published(env)).map(x=>({id:x.item.id,name:x.item.name,plans:x.plans,batches:x.batches.map(b=>b.label)}))});
+   await rpc(env,'health');const trips=await published(env);
+   const departures=trips.flatMap(x=>x.batches.map(b=>({id:x.item.id,date:dateISO(b.dates.start)})));
+   const capacity=await rpc(env,'availability',{departures});
+   const items=trips.map(x=>({id:x.item.id,name:x.item.name,plans:x.plans,batches:x.batches.map(b=>({label:b.label,remaining:capacity.find(c=>c.id===x.item.id&&c.date===dateISO(b.dates.start))?.remaining})).filter(b=>Number.isInteger(b.remaining)&&b.remaining>=0)})).filter(x=>x.batches.length);
+   return json({enabled:true,items});
   }
   if(!configured(env))fail(503,'Online payment not configured.');
   if(b.action==='create'){if(!active)fail(503,'Online payments are not accepting new bookings.');return json({record:publicRow(await create(env,req,b))});}
